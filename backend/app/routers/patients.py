@@ -1,0 +1,206 @@
+from datetime import date
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from .. import schemas, storage
+from ..config import settings
+from ..db import get_db
+from ..models import Patient, PatientDevice, Report, User, Visit
+from ..security import require_module
+
+router = APIRouter(prefix="/api/patients", tags=["patients"])
+access = require_module("leads_patients")
+
+ALLOWED_REPORT_TYPES = {
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+def next_patient_code(db: Session) -> str:
+    """Patient IDs look like BA-000123 and follow the highest one issued."""
+    last = db.scalar(select(func.max(Patient.id))) or 0
+    return f"BA-{last + 1:06d}"
+
+
+def get_patient(patient_id: int, db: Session) -> Patient:
+    patient = db.get(Patient, patient_id)
+    if patient is None:
+        raise HTTPException(404, "Patient not found")
+    return patient
+
+
+def get_child(model, child_id: int, patient_id: int, db: Session):
+    row = db.get(model, child_id)
+    if row is None or row.patient_id != patient_id:
+        raise HTTPException(404, "Record not found")
+    return row
+
+
+@router.get("")
+def list_patients(
+    q: str = "",
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    _: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    stmt = select(Patient)
+    if q:
+        like = f"%{q.strip()}%"
+        by_serial = select(PatientDevice.patient_id).where(PatientDevice.serial_number.ilike(like))
+        stmt = stmt.where(
+            or_(
+                Patient.name.ilike(like),
+                Patient.phone.ilike(like),
+                Patient.patient_code.ilike(like),
+                Patient.email.ilike(like),
+                Patient.id.in_(by_serial),
+            )
+        )
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = db.scalars(stmt.order_by(Patient.id.desc()).offset(skip).limit(limit)).all()
+    return {"total": total, "items": [schemas.PatientOut.model_validate(r) for r in rows]}
+
+
+@router.post("", response_model=schemas.PatientDetail, status_code=201)
+def create_patient(body: schemas.PatientIn, _: User = Depends(access), db: Session = Depends(get_db)):
+    patient = Patient(patient_code=next_patient_code(db), **body.model_dump())
+    db.add(patient)
+    db.commit()
+    return patient
+
+
+@router.get("/{patient_id}", response_model=schemas.PatientDetail)
+def read_patient(patient_id: int, _: User = Depends(access), db: Session = Depends(get_db)):
+    return get_patient(patient_id, db)
+
+
+@router.put("/{patient_id}", response_model=schemas.PatientDetail)
+def update_patient(
+    patient_id: int, body: schemas.PatientIn, _: User = Depends(access), db: Session = Depends(get_db)
+):
+    patient = get_patient(patient_id, db)
+    for key, value in body.model_dump().items():
+        setattr(patient, key, value)
+    db.commit()
+    return patient
+
+
+# ---- devices ----
+@router.post("/{patient_id}/devices", response_model=schemas.DeviceOut, status_code=201)
+def add_device(
+    patient_id: int, body: schemas.DeviceIn, _: User = Depends(access), db: Session = Depends(get_db)
+):
+    get_patient(patient_id, db)
+    device = PatientDevice(patient_id=patient_id, **body.model_dump())
+    db.add(device)
+    db.commit()
+    return device
+
+
+@router.put("/{patient_id}/devices/{device_id}", response_model=schemas.DeviceOut)
+def update_device(
+    patient_id: int,
+    device_id: int,
+    body: schemas.DeviceIn,
+    _: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    device = get_child(PatientDevice, device_id, patient_id, db)
+    for key, value in body.model_dump().items():
+        setattr(device, key, value)
+    db.commit()
+    return device
+
+
+# ---- visits ----
+@router.post("/{patient_id}/visits", response_model=schemas.VisitOut, status_code=201)
+def add_visit(
+    patient_id: int, body: schemas.VisitIn, user: User = Depends(access), db: Session = Depends(get_db)
+):
+    get_patient(patient_id, db)
+    visit = Visit(patient_id=patient_id, seen_by=user.name, **body.model_dump())
+    db.add(visit)
+    db.commit()
+    return visit
+
+
+@router.put("/{patient_id}/visits/{visit_id}", response_model=schemas.VisitOut)
+def update_visit(
+    patient_id: int,
+    visit_id: int,
+    body: schemas.VisitIn,
+    _: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    visit = get_child(Visit, visit_id, patient_id, db)
+    for key, value in body.model_dump().items():
+        setattr(visit, key, value)
+    db.commit()
+    return visit
+
+
+# ---- report files ----
+@router.post("/{patient_id}/reports", response_model=schemas.ReportOut, status_code=201)
+async def upload_report(
+    patient_id: int,
+    title: str = Form(..., min_length=1, max_length=160),
+    report_date: date | None = Form(None),
+    file: UploadFile = File(...),
+    user: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    get_patient(patient_id, db)
+    if file.content_type not in ALLOWED_REPORT_TYPES:
+        raise HTTPException(400, "Only PDF, image or Word files can be uploaded")
+    data = await file.read()
+    if len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(400, f"File is larger than {settings.max_upload_mb} MB")
+    if not data:
+        raise HTTPException(400, "File is empty")
+    key = storage.save(patient_id, file.filename or "report", data, file.content_type)
+    report = Report(
+        patient_id=patient_id,
+        title=title,
+        report_date=report_date,
+        filename=file.filename or "report",
+        content_type=file.content_type,
+        storage_key=key,
+        uploaded_by=user.name,
+    )
+    db.add(report)
+    db.commit()
+    return report
+
+
+@router.get("/{patient_id}/reports/{report_id}/file")
+def download_report(
+    patient_id: int, report_id: int, _: User = Depends(access), db: Session = Depends(get_db)
+):
+    report = get_child(Report, report_id, patient_id, db)
+    safe_name = report.filename.replace('"', "").replace("\r", "").replace("\n", "")
+    return Response(
+        storage.load(report.storage_key),
+        media_type=report.content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.delete("/{patient_id}/reports/{report_id}", status_code=204)
+def delete_report(
+    patient_id: int, report_id: int, _: User = Depends(access), db: Session = Depends(get_db)
+):
+    report = get_child(Report, report_id, patient_id, db)
+    storage.delete(report.storage_key)
+    db.delete(report)
+    db.commit()

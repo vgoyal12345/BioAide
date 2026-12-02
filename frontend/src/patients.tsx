@@ -1,0 +1,285 @@
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, downloadFile, label, whatsappLink } from "./api";
+import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
+
+const patientFields: FieldDef[] = [
+  { name: "name", label: "Name", required: true },
+  { name: "father_name", label: "Father's name" },
+  { name: "age", label: "Age", type: "number" },
+  { name: "date_of_birth", label: "Date of birth", type: "date" },
+  { name: "sex", label: "Sex", type: "select", options: opts(["", "male", "female", "other"]) },
+  { name: "phone", label: "Phone", type: "tel" },
+  { name: "whatsapp", label: "WhatsApp number", type: "tel" },
+  { name: "email", label: "Email", type: "email" },
+  { name: "city", label: "City" },
+  { name: "current_device", label: "Device used before coming to us" },
+  { name: "referred_by", label: "Referred by" },
+  { name: "address", label: "Address", type: "textarea", wide: true },
+  { name: "notes", label: "Notes", type: "textarea", wide: true },
+];
+
+const implantFields: FieldDef[] = [
+  { name: "ci_counselling_done", label: "Counselling done", type: "checkbox" },
+  { name: "ci_hospital", label: "Hospital" },
+  { name: "ci_hospital_type", label: "Hospital type", type: "select", options: opts(["", "private", "government"]) },
+  { name: "ci_city", label: "City of surgery" },
+  { name: "ci_surgery_date", label: "Surgery date", type: "date" },
+];
+
+const deviceFields: FieldDef[] = [
+  { name: "device_type", label: "Device type", type: "select", options: opts(["hearing_aid", "cochlear_implant"]) },
+  { name: "model", label: "Model" },
+  { name: "product_code", label: "Product code" },
+  { name: "bar_code", label: "Box bar code" },
+  { name: "serial_number", label: "Device serial number" },
+  { name: "ear", label: "Ear", type: "select", options: opts(["", "left", "right", "both"]) },
+  { name: "fitted_on", label: "Date fitted or sold", type: "date" },
+  { name: "warranty_until", label: "Warranty until", type: "date" },
+  { name: "next_service_on", label: "Next service date", type: "date" },
+  { name: "notes", label: "Notes", type: "textarea", wide: true },
+];
+
+const visitFields: FieldDef[] = [
+  { name: "visit_date", label: "Visit date", type: "date", required: true },
+  { name: "purpose", label: "Purpose (test, fitting, service…)" },
+  { name: "notes", label: "What was done", type: "textarea", wide: true },
+];
+
+const blankPatient = {
+  name: "", father_name: "", age: null, date_of_birth: null, sex: "", phone: "", whatsapp: "", email: "",
+  city: "", current_device: "", referred_by: "", address: "", notes: "",
+  ci_counselling_done: false, ci_hospital: "", ci_hospital_type: "", ci_city: "", ci_surgery_date: null,
+};
+const blankDevice = {
+  device_type: "hearing_aid", model: "", product_code: "", bar_code: "", serial_number: "", ear: "",
+  fitted_on: null, warranty_until: null, next_service_on: null, notes: "",
+};
+
+export function Patients() {
+  const [q, setQ] = useState("");
+  const [adding, setAdding] = useState(false);
+  const nav = useNavigate();
+  const { data, error } = useLoad(() => api(`/patients?q=${encodeURIComponent(q)}&limit=200`), [q]);
+  return (
+    <>
+      <div className="bar">
+        <h1>Patients</h1>
+        <button onClick={() => setAdding(true)}>New patient</button>
+      </div>
+      <div className="filters">
+        <input placeholder="Search name, phone, patient ID or device serial number" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {error && <p className="error">{error}</p>}
+      <table>
+        <thead><tr><th>Patient ID</th><th>Name</th><th>Phone</th><th>City</th><th>Since</th></tr></thead>
+        <tbody>
+          {data?.items.map((p: any) => (
+            <tr key={p.id}>
+              <td>{p.patient_code}</td>
+              <td><Link to={`/backoffice/patients/${p.id}`}>{p.name}</Link></td>
+              <td>{p.phone}</td>
+              <td>{p.city}</td>
+              <td>{fmtDate(p.created_at)}</td>
+            </tr>
+          ))}
+          {data && data.items.length === 0 && <tr><td colSpan={5}>No patients found.</td></tr>}
+        </tbody>
+      </table>
+      {data && data.total > data.items.length && <p>Showing the first {data.items.length} of {data.total}. Search to narrow down.</p>}
+      {adding && (
+        <FormDialog
+          title="New patient"
+          defs={patientFields}
+          initial={blankPatient}
+          onClose={() => setAdding(false)}
+          onSave={async (v) => nav(`/backoffice/patients/${(await api("/patients", { body: v })).id}`)}
+        />
+      )}
+    </>
+  );
+}
+
+type Dialog = null | { kind: "patient" | "implant" | "device" | "visit" | "report"; row?: any };
+
+export function PatientDetail() {
+  const { id } = useParams();
+  const { data: p, error, reload } = useLoad(() => api(`/patients/${id}`), [id]);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [message, setMessage] = useState("");
+  if (error) return <p className="error">{error}</p>;
+  if (!p) return null;
+  const close = () => setDialog(null);
+  const base = `/patients/${id}`;
+  const hasImplantCase = p.ci_hospital || p.ci_counselling_done || p.ci_surgery_date || p.devices.some((d: any) => d.device_type === "cochlear_implant");
+  const remind = (d: any) =>
+    window.open(
+      whatsappLink(p.whatsapp || p.phone, `Hello ${p.name}, this is BioAide Speech & Hearing Services. The service for your ${d.model || label(d.device_type)} is due on ${fmtDate(d.next_service_on)}. Please contact us to book a visit.`),
+      "_blank",
+      "noopener"
+    );
+  const removeReport = async (r: any) => {
+    if (!window.confirm(`Delete the report "${r.title}"? This cannot be undone.`)) return;
+    await api(`${base}/reports/${r.id}`, { method: "DELETE" }).then(reload).catch((e) => setMessage(e.message));
+  };
+  return (
+    <>
+      <p><Link to="/backoffice/patients">← All patients</Link></p>
+      <div className="bar">
+        <h1>{p.name} <span className="tag">{p.patient_code}</span></h1>
+        <button className="secondary" onClick={() => setDialog({ kind: "patient" })}>Edit details</button>
+      </div>
+      {message && <p className="error">{message}</p>}
+      <dl className="facts">
+        <div><dt>Father's name</dt><dd>{p.father_name || "—"}</dd></div>
+        <div><dt>Age / sex</dt><dd>{p.age ?? "—"} / {label(p.sex) || "—"}</dd></div>
+        <div><dt>Phone</dt><dd>{p.phone || "—"}</dd></div>
+        <div><dt>WhatsApp</dt><dd>{p.whatsapp || "—"}</dd></div>
+        <div><dt>Email</dt><dd>{p.email || "—"}</dd></div>
+        <div><dt>City</dt><dd>{p.city || "—"}</dd></div>
+        <div><dt>Used before</dt><dd>{p.current_device || "—"}</dd></div>
+        <div><dt>Referred by</dt><dd>{p.referred_by || "—"}</dd></div>
+      </dl>
+      {p.notes && <p className="notes">{p.notes}</p>}
+
+      <div className="bar">
+        <h2>Cochlear implant case</h2>
+        <button className="secondary" onClick={() => setDialog({ kind: "implant" })}>{hasImplantCase ? "Edit" : "Add"}</button>
+      </div>
+      {hasImplantCase ? (
+        <dl className="facts">
+          <div><dt>Counselling</dt><dd>{p.ci_counselling_done ? "Done" : "Not yet"}</dd></div>
+          <div><dt>Hospital</dt><dd>{p.ci_hospital || "—"} {p.ci_hospital_type && `(${p.ci_hospital_type})`}</dd></div>
+          <div><dt>City</dt><dd>{p.ci_city || "—"}</dd></div>
+          <div><dt>Surgery date</dt><dd>{fmtDate(p.ci_surgery_date)}</dd></div>
+        </dl>
+      ) : (
+        <p className="muted">Not a cochlear implant case.</p>
+      )}
+
+      <div className="bar">
+        <h2>Devices</h2>
+        <button onClick={() => setDialog({ kind: "device" })}>Add device</button>
+      </div>
+      <table>
+        <thead><tr><th>Device</th><th>Serial number</th><th>Fitted</th><th>Warranty until</th><th>Next service</th><th></th></tr></thead>
+        <tbody>
+          {p.devices.map((d: any) => (
+            <tr key={d.id}>
+              <td>{label(d.device_type)}{d.model && ` · ${d.model}`}{d.ear && ` · ${d.ear}`}</td>
+              <td>{d.serial_number || "—"}</td>
+              <td>{fmtDate(d.fitted_on)}</td>
+              <td className={d.warranty_until && d.warranty_until < today() ? "muted" : ""}>{fmtDate(d.warranty_until)}</td>
+              <td className={d.next_service_on && d.next_service_on <= today() ? "overdue" : ""}>{fmtDate(d.next_service_on)}</td>
+              <td className="right">
+                {d.next_service_on && (p.whatsapp || p.phone) && <button className="secondary small" onClick={() => remind(d)}>Send reminder</button>}{" "}
+                <button className="secondary small" onClick={() => setDialog({ kind: "device", row: d })}>Edit</button>
+              </td>
+            </tr>
+          ))}
+          {p.devices.length === 0 && <tr><td colSpan={6}>No devices recorded.</td></tr>}
+        </tbody>
+      </table>
+
+      <div className="bar">
+        <h2>Visits</h2>
+        <button onClick={() => setDialog({ kind: "visit" })}>Add visit</button>
+      </div>
+      <table>
+        <thead><tr><th>Date</th><th>Purpose</th><th>What was done</th><th>Seen by</th><th></th></tr></thead>
+        <tbody>
+          {p.visits.map((v: any) => (
+            <tr key={v.id}>
+              <td>{fmtDate(v.visit_date)}</td><td>{v.purpose}</td><td>{v.notes}</td><td>{v.seen_by}</td>
+              <td className="right"><button className="secondary small" onClick={() => setDialog({ kind: "visit", row: v })}>Edit</button></td>
+            </tr>
+          ))}
+          {p.visits.length === 0 && <tr><td colSpan={5}>No visits recorded.</td></tr>}
+        </tbody>
+      </table>
+
+      <div className="bar">
+        <h2>Test reports</h2>
+        <button onClick={() => setDialog({ kind: "report" })}>Upload report</button>
+      </div>
+      <table>
+        <thead><tr><th>Title</th><th>Report date</th><th>File</th><th>Uploaded by</th><th></th></tr></thead>
+        <tbody>
+          {p.reports.map((r: any) => (
+            <tr key={r.id}>
+              <td>{r.title}</td><td>{fmtDate(r.report_date)}</td>
+              <td><button className="link" onClick={() => downloadFile(`${base}/reports/${r.id}/file`, r.filename).catch((e) => setMessage(e.message))}>{r.filename}</button></td>
+              <td>{r.uploaded_by}</td>
+              <td className="right"><button className="secondary small" onClick={() => removeReport(r)}>Delete</button></td>
+            </tr>
+          ))}
+          {p.reports.length === 0 && <tr><td colSpan={5}>No reports uploaded.</td></tr>}
+        </tbody>
+      </table>
+
+      {dialog?.kind === "patient" && (
+        <FormDialog title="Edit patient" defs={patientFields} initial={p} onClose={close}
+          onSave={(v) => api(base, { method: "PUT", body: v }).then(reload)} />
+      )}
+      {dialog?.kind === "implant" && (
+        <FormDialog title="Cochlear implant case" defs={implantFields} initial={p} onClose={close}
+          onSave={(v) => api(base, { method: "PUT", body: v }).then(reload)} />
+      )}
+      {dialog?.kind === "device" && (
+        <FormDialog title={dialog.row ? "Edit device" : "Add device"} defs={deviceFields} initial={dialog.row || blankDevice} onClose={close}
+          onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/devices`, { body: v })).then(reload)} />
+      )}
+      {dialog?.kind === "visit" && (
+        <FormDialog title={dialog.row ? "Edit visit" : "Add visit"} defs={visitFields} initial={dialog.row || { visit_date: today(), purpose: "", notes: "" }} onClose={close}
+          onSave={(v) => (dialog.row ? api(`${base}/visits/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/visits`, { body: v })).then(reload)} />
+      )}
+      {dialog?.kind === "report" && <ReportUpload base={base} onClose={close} onDone={reload} />}
+    </>
+  );
+}
+
+function ReportUpload({ base, onClose, onDone }: { base: string; onClose: () => void; onDone: () => void }) {
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState(today());
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="Upload report">
+      <form
+        className="dialog"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!file) return;
+          const form = new FormData();
+          form.append("title", title);
+          if (date) form.append("report_date", date);
+          form.append("file", file);
+          setBusy(true);
+          try {
+            await api(`${base}/reports`, { form });
+            onDone();
+            onClose();
+          } catch (err: any) {
+            setError(err.message);
+            setBusy(false);
+          }
+        }}
+      >
+        <h2>Upload report</h2>
+        <div className="grid">
+          <label><span>Title *</span><input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="e.g. Pure tone audiometry" /></label>
+          <label><span>Report date</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <label className="wide"><span>File (PDF, image or Word, up to 20 MB) *</span>
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" onChange={(e) => setFile(e.target.files?.[0] || null)} required />
+          </label>
+        </div>
+        {error && <p className="error">{error}</p>}
+        <div className="actions">
+          <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={busy}>{busy ? "Uploading…" : "Upload"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
