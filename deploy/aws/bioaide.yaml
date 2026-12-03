@@ -1,0 +1,215 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  BioAide clinic system on the smallest practical AWS footprint: one ARM EC2 server running
+  the app and PostgreSQL in Docker, one fixed public IP address, and one private S3 bucket
+  for uploaded reports and nightly database backups.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "First login" }
+        Parameters: [AdminEmail, AdminPassword, AdminName]
+      - Label: { default: "Code" }
+        Parameters: [RepoUrl, GitHubToken]
+      - Label: { default: "Server" }
+        Parameters: [InstanceType, DiskSizeGb, AllowedCidr, LatestAmi]
+
+Parameters:
+  AdminEmail:
+    Type: String
+    Description: Email of the main administrator. Used to log in at Office login.
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+  AdminPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 10
+    AllowedPattern: "^[A-Za-z0-9@#%+=_.-]+$"
+    ConstraintDescription: At least 10 characters; letters, numbers and @ # % + = _ . - only.
+    Description: First password for the main administrator. Change it after the first login.
+  AdminName:
+    Type: String
+    Default: Main Administrator
+    AllowedPattern: "^[A-Za-z0-9 .]+$"
+  RepoUrl:
+    Type: String
+    Default: github.com/vgoyal12345/BioAide.git
+    Description: Repository address without https://
+    AllowedPattern: "^[A-Za-z0-9./_-]+$"
+  GitHubToken:
+    Type: String
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^[A-Za-z0-9_]*$"
+    Description: Leave empty if the repository is public. For a private repository, a read-only GitHub access token.
+  InstanceType:
+    Type: String
+    Default: t4g.micro
+    AllowedValues: [t4g.micro, t4g.small]
+    Description: t4g.micro (1 GB memory) is the cheapest that runs the system. Move to t4g.small if it feels slow.
+  DiskSizeGb:
+    Type: Number
+    Default: 16
+    MinValue: 12
+    MaxValue: 100
+  AllowedCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Who may open the site. 0.0.0.0/0 is everyone. To limit testing to yourself, enter your IP address followed by /32.
+    AllowedPattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$"
+  LatestAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+    Description: Leave as is. Picks the current Amazon Linux 2023 image.
+
+Conditions:
+  HasToken: !Not [!Equals [!Ref GitHubToken, ""]]
+
+Resources:
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-database-backups
+            Status: Enabled
+            Prefix: backups/
+            ExpirationInDays: 30
+
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # Lets you open a terminal on the server from the AWS console (Session Manager), so no SSH port is open.
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: files-bucket
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub ${FilesBucket.Arn}/*
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt FilesBucket.Arn
+
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref ServerRole]
+
+  ServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: BioAide web access (no SSH)
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: !Ref AllowedCidr }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: !Ref AllowedCidr }
+
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmi
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref ServerProfile
+      SecurityGroupIds: [!GetAtt ServerSecurityGroup.GroupId]
+      CreditSpecification:
+        CPUCredits: standard   # never bill extra for CPU bursts
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 2   # lets the app container use the server's S3 permissions
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: !Ref DiskSizeGb
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - { Key: Name, Value: bioaide }
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # First-boot setup. Progress is written to /var/log/bioaide-setup.log
+            exec > /var/log/bioaide-setup.log 2>&1
+            set -eux
+            umask 077
+
+            # 1 GB of memory is tight while building, so add 2 GB of swap.
+            dd if=/dev/zero of=/swapfile bs=1M count=2048
+            chmod 600 /swapfile
+            mkswap /swapfile
+            swapon /swapfile
+            echo "/swapfile none swap sw 0 0" >> /etc/fstab
+
+            dnf install -y docker git cronie
+            systemctl enable --now docker crond
+
+            # Docker Compose and Buildx plugins (not packaged in Amazon Linux 2023).
+            PLUGINS=/usr/local/lib/docker/cli-plugins
+            mkdir -p $PLUGINS
+            curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 -o $PLUGINS/docker-compose
+            BUILDX_URL=$(curl -fsSL https://api.github.com/repos/docker/buildx/releases/latest | grep -o 'https://[^"]*\.linux-arm64"' | tr -d '"' | head -1)
+            curl -fsSL "$BUILDX_URL" -o $PLUGINS/docker-buildx
+            chmod 755 $PLUGINS/docker-compose $PLUGINS/docker-buildx
+
+            git clone https://${RepoAuth}${RepoUrl} /opt/bioaide
+            cd /opt/bioaide
+
+            DB_PASSWORD=$(openssl rand -hex 24)
+            SECRET_KEY=$(openssl rand -hex 48)
+            cat > .env <<EOF
+            DB_PASSWORD=$DB_PASSWORD
+            SECRET_KEY=$SECRET_KEY
+            ADMIN_EMAIL=${AdminEmail}
+            ADMIN_PASSWORD=${AdminPassword}
+            ADMIN_NAME=${AdminName}
+            S3_BUCKET=${FilesBucket}
+            AWS_REGION=${AWS::Region}
+            WEB_PORT=80
+            EOF
+            sed -i 's/^ *//' .env
+            chmod 600 .env
+
+            chmod 755 deploy/backup.sh deploy/update.sh
+            # Nightly database backup to S3 at 02:00 India time (20:30 UTC).
+            echo "30 20 * * * root /opt/bioaide/deploy/backup.sh >> /var/log/bioaide-backup.log 2>&1" > /etc/cron.d/bioaide-backup
+            chmod 644 /etc/cron.d/bioaide-backup
+
+            docker compose up -d --build
+            echo "BioAide setup finished"
+          - RepoAuth: !If [HasToken, !Sub "x-access-token:${GitHubToken}@", ""]
+
+  ServerAddress:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Server
+
+Outputs:
+  WebsiteAddress:
+    Description: Open this in a browser about 10 minutes after the stack finishes. Not encrypted until a domain is added.
+    Value: !Sub http://${ServerAddress.PublicIp}
+  FilesBucketName:
+    Description: Holds uploaded reports and nightly database backups. Kept if the stack is deleted.
+    Value: !Ref FilesBucket
+  ServerId:
+    Description: The EC2 server. Use Connect > Session Manager in the EC2 console to open a terminal on it.
+    Value: !Ref Server
