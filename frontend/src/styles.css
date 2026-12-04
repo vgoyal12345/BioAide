@@ -157,6 +157,9 @@ td a:hover { text-decoration: underline; }
 .facts dt { font-size: 0.8rem; color: var(--muted); }
 .facts dd { margin: 0.1rem 0 0; font-weight: 500; overflow-wrap: anywhere; }
 
+.history { margin-bottom: 1rem; }
+.history > p { margin: 0 0 0.5rem; }
+
 /* Home screen counts: the two "due" counts turn red when something is waiting. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; margin-top: 1.5rem; }
 .tile { background: var(--card); border-radius: 14px; padding: 1.2rem 1.3rem; text-decoration: none; color: var(--text); display: grid; gap: 0.1rem; box-shadow: 0 0 0 1px var(--line); border-top: 4px solid var(--left); }

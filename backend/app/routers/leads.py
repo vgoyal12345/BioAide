@@ -126,8 +126,8 @@ def update_lead(
     lead_id: int, body: schemas.LeadIn, _: User = Depends(access), db: Session = Depends(get_db)
 ):
     lead = get_lead(lead_id, db)
-    if lead.status == "converted" and body.status != "converted":
-        raise HTTPException(400, "A converted lead cannot be reopened; edit the patient instead")
+    if lead.status == "converted":
+        raise HTTPException(400, "A converted lead is kept as history and cannot be changed; edit the patient instead")
     if body.status == "converted" and lead.patient_id is None:
         raise HTTPException(400, "Use 'Convert to patient' to convert a lead")
     for key, value in body.model_dump().items():
@@ -141,6 +141,8 @@ def add_follow_up(
     lead_id: int, body: schemas.FollowUpIn, user: User = Depends(access), db: Session = Depends(get_db)
 ):
     lead = get_lead(lead_id, db)
+    if lead.status == "converted":
+        raise HTTPException(400, "A converted lead is kept as history and cannot be changed")
     lead.follow_ups.append(FollowUp(method=body.method, note=body.note, done_by=user.name))
     lead.next_follow_up = body.next_follow_up
     if lead.status == "new":

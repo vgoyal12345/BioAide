@@ -108,6 +108,7 @@ type Dialog = null | { kind: "patient" | "implant" | "device" | "visit" | "repor
 export function PatientDetail() {
   const { id } = useParams();
   const { data: p, error, reload } = useLoad(() => api(`/patients/${id}`), [id]);
+  const { data: enquiries } = useLoad<any[]>(() => api(`/patients/${id}/leads`), [id]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [message, setMessage] = useState("");
   if (error) return <p className="error">{error}</p>;
@@ -220,6 +221,36 @@ export function PatientDetail() {
           {p.reports.length === 0 && <tr><td colSpan={5}>No reports uploaded.</td></tr>}
         </tbody>
       </table>
+
+      {enquiries && enquiries.length > 0 && (
+        <>
+          <div className="bar">
+            <h2>Enquiry and follow-up history</h2>
+            <span className="muted">Shown here as a record. A converted enquiry cannot be changed.</span>
+          </div>
+          {enquiries.map((l) => (
+            <div key={l.id} className="history">
+              <p>
+                <b>Enquiry on {fmtDate(l.created_at)}</b> <span className={`tag ${l.status}`}>{label(l.status)}</span>{" "}
+                {l.status !== "converted" && <Link to={`/backoffice/leads/${l.id}`}>Open this lead</Link>}
+              </p>
+              <p className="muted">
+                Interested in: {label(l.interest)}. Source: {label(l.source)}{l.referred_by && ` (${l.referred_by})`}.
+              </p>
+              {l.notes && <p className="muted">{l.notes}</p>}
+              <table>
+                <thead><tr><th>Date</th><th>How</th><th>Note</th><th>By</th></tr></thead>
+                <tbody>
+                  {l.follow_ups.map((f: any) => (
+                    <tr key={f.id}><td>{fmtDate(f.done_at)}</td><td>{label(f.method)}</td><td>{f.note}</td><td>{f.done_by}</td></tr>
+                  ))}
+                  {l.follow_ups.length === 0 && <tr><td colSpan={4}>No follow-ups were recorded.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </>
+      )}
 
       {dialog?.kind === "patient" && (
         <FormDialog title="Edit patient" defs={patientFields} initial={p} onClose={close}

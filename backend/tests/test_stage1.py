@@ -121,6 +121,12 @@ def test_lead_to_patient_flow(client, admin):
     lead = client.get(f"/api/leads/{lead['id']}", headers=admin).json()
     assert lead["status"] == "converted" and lead["patient_id"] == patient["id"]
     assert client.get("/api/leads?due=true", headers=admin).json()["total"] == 0
+    # The follow-up history is shown on the patient, and the converted lead can no longer be changed.
+    history = client.get(f"/api/patients/{patient['id']}/leads", headers=admin).json()
+    assert len(history) == 1 and history[0]["follow_ups"][0]["note"] == "Explained options"
+    assert client.put(f"/api/leads/{lead['id']}", headers=admin, json={**lead, "notes": "changed"}).status_code == 400
+    r = client.post(f"/api/leads/{lead['id']}/follow-ups", headers=admin, json={"method": "call", "note": "late"})
+    assert r.status_code == 400
     # A converted lead leaves the leads list but can still be found under "Converted".
     assert lead["id"] not in [l["id"] for l in client.get("/api/leads", headers=admin).json()["items"]]
     assert lead["id"] in [l["id"] for l in client.get("/api/leads?status=converted", headers=admin).json()["items"]]

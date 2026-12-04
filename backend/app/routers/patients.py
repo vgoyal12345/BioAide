@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from .. import schemas, storage
 from ..config import settings
 from ..db import get_db
-from ..models import Patient, PatientDevice, Report, User, Visit
+from ..models import Lead, Patient, PatientDevice, Report, User, Visit
 from ..security import require_module
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
@@ -91,6 +91,13 @@ def update_patient(
         setattr(patient, key, value)
     db.commit()
     return patient
+
+
+@router.get("/{patient_id}/leads", response_model=list[schemas.LeadDetail])
+def patient_leads(patient_id: int, _: User = Depends(access), db: Session = Depends(get_db)):
+    """The enquiries this patient came from, with their follow-up history (read-only)."""
+    get_patient(patient_id, db)
+    return db.scalars(select(Lead).where(Lead.patient_id == patient_id).order_by(Lead.id.desc())).all()
 
 
 # ---- devices ----
