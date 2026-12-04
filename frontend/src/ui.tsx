@@ -1,5 +1,6 @@
 // Shared building blocks: form fields, a pop-up form, and a hook for loading data.
 import { ReactNode, useCallback, useEffect, useState } from "react";
+import { label } from "./api";
 
 export function useLoad<T>(loader: () => Promise<T>, deps: any[]) {
   const [data, setData] = useState<T | null>(null);
@@ -86,8 +87,11 @@ export function FormDialog(props: {
   onSave: (values: any) => Promise<any>;
   onClose: () => void;
   saveLabel?: string;
+  // Lets a form react to typing, e.g. copy the phone number into the WhatsApp field.
+  adjust?: (previous: any, next: any) => any;
 }) {
-  const [values, setValues] = useState(props.initial);
+  const [values, setValuesRaw] = useState(props.initial);
+  const setValues = (next: any) => setValuesRaw((prev: any) => (props.adjust ? props.adjust(prev, next) : next));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
@@ -126,7 +130,7 @@ export function FormDialog(props: {
 export const opts = (values: string[], labels?: Record<string, string>) =>
   values.map((v) => ({
     value: v,
-    label: labels?.[v] ?? (v ? v.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : "—"),
+    label: labels?.[v] ?? (v ? label(v) : "—"),
   }));
 
 export const fmtDate = (d?: string | null) =>

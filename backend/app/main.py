@@ -3,7 +3,7 @@ from datetime import date
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -11,6 +11,35 @@ from .db import Base, SessionLocal, engine, get_db
 from .models import Lead, Patient, PatientDevice, User
 from .routers import auth, leads, patients
 from .security import current_user, hash_password
+
+
+def add_missing_columns() -> None:
+    """Add columns that exist in the code but not yet in the database.
+
+    New fields are added to tables already in use without touching existing rows. This covers
+    simple additions only; renames or type changes need a proper migration.
+    """
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not inspector.has_table(table.name):
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in existing:
+                    continue
+                ddl = f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col.type.compile(engine.dialect)}'
+                default = col.default.arg if col.default is not None and col.default.is_scalar else None
+                if isinstance(default, bool):
+                    ddl += f" DEFAULT {'TRUE' if default else 'FALSE'}"
+                elif isinstance(default, (int, float)):
+                    ddl += f" DEFAULT {default}"
+                elif isinstance(default, str):
+                    escaped = default.replace("'", "''")
+                    ddl += f" DEFAULT '{escaped}'"
+                if not col.nullable and default is not None:
+                    ddl += " NOT NULL"
+                conn.execute(text(ddl))
 
 
 def create_first_admin() -> None:
@@ -36,6 +65,7 @@ async def lifespan(_: FastAPI):
         if len(settings.secret_key) < 32 or settings.admin_password == "change-me-now":
             raise RuntimeError("Set SECRET_KEY (32+ characters) and ADMIN_PASSWORD before starting")
     Base.metadata.create_all(engine)
+    add_missing_columns()
     create_first_admin()
     yield
 

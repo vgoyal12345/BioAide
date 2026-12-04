@@ -9,7 +9,7 @@ from .db import Base
 MODULES = ["leads_patients", "billing", "inventory", "reminders", "online_orders", "reports"]
 
 LEAD_SOURCES = ["social_media", "phone", "walk_in", "referral", "email", "website", "other"]
-LEAD_INTERESTS = ["cochlear_implant", "hearing_test", "hearing_aid", "other"]
+LEAD_INTERESTS = ["cochlear_implant", "ci_accessories", "hearing_test", "hearing_aid", "other"]
 LEAD_STATUSES = ["new", "in_follow_up", "converted", "closed"]
 FOLLOW_UP_METHODS = ["whatsapp", "email", "call", "visit"]
 DEVICE_TYPES = ["hearing_aid", "cochlear_implant"]
@@ -43,6 +43,10 @@ class Lead(Base):
     whatsapp: Mapped[str] = mapped_column(String(30), default="")
     email: Mapped[str] = mapped_column(String(200), default="")
     city: Mapped[str] = mapped_column(String(80), default="")
+    age: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sex: Mapped[str] = mapped_column(String(10), default="")
+    pin_code: Mapped[str] = mapped_column(String(12), default="")
+    country: Mapped[str] = mapped_column(String(60), default="India")
     source: Mapped[str] = mapped_column(String(30), default="other")
     interest: Mapped[str] = mapped_column(String(30), default="other")
     referred_by: Mapped[str] = mapped_column(String(120), default="")
@@ -81,6 +85,8 @@ class Patient(Base):
     email: Mapped[str] = mapped_column(String(200), default="")
     address: Mapped[str] = mapped_column(Text, default="")
     city: Mapped[str] = mapped_column(String(80), default="")
+    pin_code: Mapped[str] = mapped_column(String(12), default="")
+    country: Mapped[str] = mapped_column(String(60), default="India")
     current_device: Mapped[str] = mapped_column(String(200), default="")
     referred_by: Mapped[str] = mapped_column(String(120), default="")
     notes: Mapped[str] = mapped_column(Text, default="")

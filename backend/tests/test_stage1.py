@@ -192,3 +192,66 @@ def test_main_admin_cannot_be_deactivated(client, admin):
         f"/api/users/{me['id']}", headers=admin, json={"name": me["name"], "modules": [], "active": False}
     )
     assert r.status_code == 400
+
+
+def test_new_lead_fields_and_whatsapp_default(client, admin):
+    r = client.post(
+        "/api/leads",
+        headers=admin,
+        json={"name": "Meena Rao", "phone": "9811122233", "interest": "ci_accessories", "age": 41, "sex": "female", "pin_code": "110017"},
+    )
+    assert r.status_code == 201, r.text
+    lead = r.json()
+    assert lead["whatsapp"] == "9811122233"  # copied from phone when left blank
+    assert lead["country"] == "India" and lead["pin_code"] == "110017" and lead["age"] == 41
+    # Converting carries the new fields to the patient.
+    p = client.post(f"/api/leads/{lead['id']}/convert", headers=admin).json()
+    detail = client.get(f"/api/patients/{p['id']}", headers=admin).json()
+    assert detail["age"] == 41 and detail["sex"] == "female" and detail["pin_code"] == "110017" and detail["country"] == "India"
+
+
+def test_match_and_link_to_existing_patient(client, admin):
+    p = client.post(
+        "/api/patients", headers=admin, json={"name": "Suresh Chand Gupta", "phone": "+91 98100 55555", "email": "scg@example.com"}
+    ).json()
+
+    def match(**q):
+        return client.get("/api/leads/match-patients", headers=admin, params=q).json()
+
+    assert match(name="Someone Else", phone="9810055555")[0]["reason"] == "Same phone number"
+    assert match(name="Someone Else", email="SCG@example.com")[0]["reason"] == "Same email"
+    assert match(name="suresh  chand gupta")[0]["reason"] == "Same name"
+    assert match(name="Suresh Chand Gupt")[0]["reason"] == "Similar name"
+    assert match(name="Completely Different", phone="9000000000") == []
+    assert match(name="Suresh Chand Gupta", phone="9810055555")[0]["id"] == p["id"]
+
+    # Saving the lead linked to the patient keeps it open and blocks a second patient record.
+    r = client.post(
+        "/api/leads", headers=admin, json={"name": "Suresh Chand Gupta", "phone": "9810055555", "interest": "ci_accessories", "patient_id": p["id"]}
+    )
+    assert r.status_code == 201, r.text
+    lead = r.json()
+    assert lead["patient_id"] == p["id"] and lead["status"] == "new"
+    assert client.post(f"/api/leads/{lead['id']}/convert", headers=admin).status_code == 409
+    bad = client.post("/api/leads", headers=admin, json={"name": "X", "patient_id": 999999})
+    assert bad.status_code == 404
+
+
+def test_missing_columns_are_added_to_an_existing_database():
+    import sqlalchemy as sa
+
+    from app import main as app_main
+    from app.db import engine
+
+    with engine.begin() as conn:
+        conn.execute(sa.text("ALTER TABLE leads DROP COLUMN pin_code"))
+        conn.execute(sa.text("ALTER TABLE leads DROP COLUMN country"))
+        conn.execute(sa.text("ALTER TABLE leads DROP COLUMN age"))
+    assert "country" not in {c["name"] for c in sa.inspect(engine).get_columns("leads")}
+    app_main.add_missing_columns()
+    cols = {c["name"] for c in sa.inspect(engine).get_columns("leads")}
+    assert {"pin_code", "country", "age"} <= cols
+    with engine.begin() as conn:
+        # Existing rows get the default, not NULL.
+        assert conn.execute(sa.text("SELECT COUNT(*) FROM leads WHERE country <> 'India'")).scalar() == 0
+        assert conn.execute(sa.text("SELECT COUNT(*) FROM leads")).scalar() > 0

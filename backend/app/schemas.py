@@ -6,7 +6,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from .models import MODULES
 
 Source = Literal["social_media", "phone", "walk_in", "referral", "email", "website", "other"]
-Interest = Literal["cochlear_implant", "hearing_test", "hearing_aid", "other"]
+Interest = Literal["cochlear_implant", "ci_accessories", "hearing_test", "hearing_aid", "other"]
+Sex = Literal["", "male", "female", "other"]
 LeadStatus = Literal["new", "in_follow_up", "converted", "closed"]
 Method = Literal["whatsapp", "email", "call", "visit"]
 DeviceType = Literal["hearing_aid", "cochlear_implant"]
@@ -73,12 +74,30 @@ class LeadIn(BaseModel):
     whatsapp: str = ""
     email: str = ""
     city: str = ""
+    age: int | None = Field(default=None, ge=0, le=130)
+    sex: Sex = ""
+    pin_code: str = Field(default="", max_length=12)
+    country: str = Field(default="India", max_length=60)
     source: Source = "other"
     interest: Interest = "other"
     referred_by: str = ""
     status: LeadStatus = "new"
     next_follow_up: date | None = None
     notes: str = ""
+
+
+class LeadCreate(LeadIn):
+    # Set when staff confirm the lead is an existing patient.
+    patient_id: int | None = None
+
+
+class PatientMatch(BaseModel):
+    id: int
+    patient_code: str
+    name: str
+    phone: str
+    city: str
+    reason: str
 
 
 class FollowUpIn(BaseModel):
@@ -102,6 +121,10 @@ class LeadOut(ORM):
     whatsapp: str
     email: str
     city: str
+    age: int | None
+    sex: str
+    pin_code: str
+    country: str
     source: str
     interest: str
     referred_by: str
@@ -128,6 +151,8 @@ class PatientIn(BaseModel):
     email: str = ""
     address: str = ""
     city: str = ""
+    pin_code: str = Field(default="", max_length=12)
+    country: str = Field(default="India", max_length=60)
     current_device: str = ""
     referred_by: str = ""
     notes: str = ""
@@ -191,6 +216,8 @@ class PatientOut(ORM):
     email: str
     address: str
     city: str
+    pin_code: str
+    country: str
     current_device: str
     referred_by: str
     notes: str

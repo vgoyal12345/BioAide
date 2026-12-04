@@ -1,4 +1,6 @@
+import re
 from datetime import date
+from difflib import SequenceMatcher
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
@@ -50,9 +52,61 @@ def list_leads(
     return {"total": total, "items": [schemas.LeadOut.model_validate(r) for r in rows]}
 
 
+def _digits(number: str) -> str:
+    """Last 10 digits, so +91 98100 12345 and 9810012345 compare equal."""
+    return re.sub(r"\D", "", number or "")[-10:]
+
+
+def _name(name: str) -> str:
+    return " ".join((name or "").lower().split())
+
+
+@router.get("/match-patients", response_model=list[schemas.PatientMatch])
+def match_patients(
+    name: str = "",
+    phone: str = "",
+    whatsapp: str = "",
+    email: str = "",
+    _: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    """Existing patients that look like the lead being entered: same phone, same email,
+    or a very similar name. Used to offer linking before a new lead is saved."""
+    numbers = {n for n in (_digits(phone), _digits(whatsapp)) if len(n) >= 7}
+    email = email.strip().lower()
+    wanted = _name(name)
+    found: list[tuple[int, schemas.PatientMatch]] = []
+    rows = db.execute(
+        select(Patient.id, Patient.patient_code, Patient.name, Patient.phone, Patient.whatsapp, Patient.email, Patient.city)
+    )
+    for p in rows:
+        reason, rank = "", 9
+        if numbers & {_digits(p.phone), _digits(p.whatsapp)}:
+            reason, rank = "Same phone number", 0
+        elif email and email == (p.email or "").strip().lower():
+            reason, rank = "Same email", 1
+        elif wanted and len(wanted) >= 4:
+            other = _name(p.name)
+            if other == wanted:
+                reason, rank = "Same name", 2
+            elif SequenceMatcher(None, wanted, other).ratio() >= 0.88:
+                reason, rank = "Similar name", 3
+        if reason:
+            found.append(
+                (rank, schemas.PatientMatch(id=p.id, patient_code=p.patient_code, name=p.name, phone=p.phone, city=p.city, reason=reason))
+            )
+    found.sort(key=lambda f: f[0])
+    return [m for _, m in found[:5]]
+
+
 @router.post("", response_model=schemas.LeadDetail, status_code=201)
-def create_lead(body: schemas.LeadIn, _: User = Depends(access), db: Session = Depends(get_db)):
-    lead = Lead(**body.model_dump())
+def create_lead(body: schemas.LeadCreate, _: User = Depends(access), db: Session = Depends(get_db)):
+    if body.patient_id is not None and db.get(Patient, body.patient_id) is None:
+        raise HTTPException(404, "Patient not found")
+    data = body.model_dump()
+    if not data["whatsapp"]:
+        data["whatsapp"] = data["phone"]  # WhatsApp is the phone number unless told otherwise
+    lead = Lead(**data)
     db.add(lead)
     db.commit()
     return lead
@@ -105,6 +159,10 @@ def convert_lead(lead_id: int, _: User = Depends(access), db: Session = Depends(
         whatsapp=lead.whatsapp,
         email=lead.email,
         city=lead.city,
+        age=lead.age,
+        sex=lead.sex,
+        pin_code=lead.pin_code,
+        country=lead.country,
         referred_by=lead.referred_by,
         notes=lead.notes,
     )

@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, label, whatsappLink } from "./api";
 import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
+import { COUNTRIES } from "./countries";
 
 const SOURCES = ["social_media", "phone", "walk_in", "referral", "email", "website", "other"];
-const INTERESTS = ["cochlear_implant", "hearing_test", "hearing_aid", "other"];
+const INTERESTS = ["cochlear_implant", "ci_accessories", "hearing_test", "hearing_aid", "other"];
 const STATUSES = ["new", "in_follow_up", "closed"];
 const METHODS = ["whatsapp", "email", "call", "visit"];
 
@@ -13,7 +14,11 @@ const leadFields = (withStatus: boolean): FieldDef[] => [
   { name: "phone", label: "Phone", type: "tel" },
   { name: "whatsapp", label: "WhatsApp number", type: "tel" },
   { name: "email", label: "Email", type: "email" },
+  { name: "age", label: "Age", type: "number" },
+  { name: "sex", label: "Sex", type: "select", options: opts(["", "male", "female", "other"]) },
   { name: "city", label: "City" },
+  { name: "pin_code", label: "PIN code" },
+  { name: "country", label: "Country", type: "select", options: COUNTRIES.map((c) => ({ value: c, label: c })) },
   { name: "source", label: "Where the lead came from", type: "select", options: opts(SOURCES) },
   { name: "interest", label: "Interested in", type: "select", options: opts(INTERESTS) },
   { name: "referred_by", label: "Referred by (if referral)" },
@@ -22,8 +27,13 @@ const leadFields = (withStatus: boolean): FieldDef[] => [
   { name: "notes", label: "Notes", type: "textarea", wide: true },
 ];
 
+// WhatsApp follows the phone number until staff type a different WhatsApp number.
+const mirrorPhone = (prev: any, next: any) =>
+  next.phone !== prev.phone && (prev.whatsapp === "" || prev.whatsapp === prev.phone) ? { ...next, whatsapp: next.phone } : next;
+
 const blankLead = {
-  name: "", phone: "", whatsapp: "", email: "", city: "", source: "phone", interest: "hearing_aid",
+  name: "", phone: "", whatsapp: "", email: "", age: null, sex: "", city: "", pin_code: "", country: "India",
+  source: "phone", interest: "hearing_aid",
   referred_by: "", next_follow_up: null, status: "new", notes: "",
 };
 
@@ -31,18 +41,31 @@ export function Leads() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
-  const [adding, setAdding] = useState(false);
+  // null = closed; otherwise the values to show in the new-lead form.
+  const [adding, setAdding] = useState<any>(null);
+  // Set when the lead being saved looks like an existing patient.
+  const [matched, setMatched] = useState<{ values: any; patients: any[] } | null>(null);
+  const [saveError, setSaveError] = useState("");
   const due = params.get("due") === "1";
   const nav = useNavigate();
   const { data, error } = useLoad(
     () => api(`/leads?q=${encodeURIComponent(q)}&status=${status}&due=${due}&limit=200`),
     [q, status, due]
   );
+  const create = async (values: any) => {
+    setSaveError("");
+    try {
+      nav(`/backoffice/leads/${(await api("/leads", { body: values })).id}`);
+    } catch (e: any) {
+      if (!matched) throw e; // the form shows its own error
+      setSaveError(e.message);
+    }
+  };
   return (
     <>
       <div className="bar">
         <h1>Leads</h1>
-        <button onClick={() => setAdding(true)}>New lead</button>
+        <button onClick={() => setAdding(blankLead)}>New lead</button>
       </div>
       <div className="filters">
         <input placeholder="Search name, phone or email" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -86,10 +109,48 @@ export function Leads() {
         <FormDialog
           title="New lead"
           defs={leadFields(false)}
-          initial={blankLead}
-          onClose={() => setAdding(false)}
-          onSave={async (v) => nav(`/backoffice/leads/${(await api("/leads", { body: v })).id}`)}
+          initial={adding}
+          adjust={mirrorPhone}
+          onClose={() => setAdding(null)}
+          onSave={async (v) => {
+            // Before saving, look for an existing patient with the same phone, email or name.
+            const q = new URLSearchParams({ name: v.name, phone: v.phone, whatsapp: v.whatsapp, email: v.email });
+            const patients = await api(`/leads/match-patients?${q}`);
+            if (patients.length) setMatched({ values: v, patients });
+            else await create(v);
+          }}
         />
+      )}
+      {matched && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="Possible existing patient">
+          <div className="dialog">
+            <h2>This looks like an existing patient</h2>
+            <p className="muted">
+              Link the lead to the patient so their history stays in one place, or save it as a new person.
+            </p>
+            <table>
+              <thead><tr><th>Patient</th><th>Phone</th><th>City</th><th>Why</th><th></th></tr></thead>
+              <tbody>
+                {matched.patients.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.name} <span className="tag">{p.patient_code}</span></td>
+                    <td>{p.phone}</td>
+                    <td>{p.city}</td>
+                    <td>{p.reason}</td>
+                    <td className="right">
+                      <button className="small" onClick={() => create({ ...matched.values, patient_id: p.id })}>Link to this patient</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {saveError && <p className="error">{saveError}</p>}
+            <div className="actions">
+              <button className="secondary" onClick={() => { setAdding(matched.values); setMatched(null); }}>Back to the form</button>
+              <button className="secondary" onClick={() => create(matched.values)}>Not the same person, save as new</button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );
@@ -130,13 +191,13 @@ export function LeadDetail() {
           {lead.name} <span className={`tag ${lead.status}`}>{label(lead.status)}</span>
         </h1>
         <div>
-          {converted ? (
-            <Link className="button" to={`/backoffice/patients/${lead.patient_id}`}>Open patient record</Link>
+          {!converted && <><button className="secondary" onClick={() => setEditing(true)}>Edit</button>{" "}</>}
+          {lead.patient_id ? (
+            <Link className="button" to={`/backoffice/patients/${lead.patient_id}`}>
+              {converted ? "Open patient record" : "Open existing patient"}
+            </Link>
           ) : (
-            <>
-              <button className="secondary" onClick={() => setEditing(true)}>Edit</button>{" "}
-              <button onClick={convert}>Convert to patient</button>
-            </>
+            <button onClick={convert}>Convert to patient</button>
           )}
         </div>
       </div>
@@ -145,7 +206,9 @@ export function LeadDetail() {
         <div><dt>Phone</dt><dd>{lead.phone || "—"}</dd></div>
         <div><dt>WhatsApp</dt><dd>{lead.whatsapp || "—"}</dd></div>
         <div><dt>Email</dt><dd>{lead.email || "—"}</dd></div>
-        <div><dt>City</dt><dd>{lead.city || "—"}</dd></div>
+        <div><dt>Age / sex</dt><dd>{lead.age ?? "—"} / {label(lead.sex) || "—"}</dd></div>
+        <div><dt>City</dt><dd>{[lead.city, lead.pin_code].filter(Boolean).join(" ") || "—"}</dd></div>
+        <div><dt>Country</dt><dd>{lead.country || "—"}</dd></div>
         <div><dt>Interested in</dt><dd>{label(lead.interest)}</dd></div>
         <div><dt>Source</dt><dd>{label(lead.source)}{lead.referred_by && ` (${lead.referred_by})`}</dd></div>
         <div><dt>Next follow-up</dt><dd>{fmtDate(lead.next_follow_up)}</dd></div>

@@ -76,7 +76,9 @@ export const MODULE_LABELS: Record<string, string> = {
   reports: "Reports",
 };
 
-export const label = (s: string) => (s ? s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : "");
+const SPECIAL_LABELS: Record<string, string> = { ci_accessories: "CI accessories" };
+export const label = (s: string) =>
+  SPECIAL_LABELS[s] ?? (s ? s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : "");
 
 // Digits only, with India's country code added to 10-digit numbers.
 export function whatsappLink(number: string, text: string) {

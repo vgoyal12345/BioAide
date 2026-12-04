@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, downloadFile, label, whatsappLink } from "./api";
 import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
+import { COUNTRIES } from "./countries";
 
 const patientFields: FieldDef[] = [
   { name: "name", label: "Name", required: true },
@@ -13,6 +14,8 @@ const patientFields: FieldDef[] = [
   { name: "whatsapp", label: "WhatsApp number", type: "tel" },
   { name: "email", label: "Email", type: "email" },
   { name: "city", label: "City" },
+  { name: "pin_code", label: "PIN code" },
+  { name: "country", label: "Country", type: "select", options: COUNTRIES.map((c) => ({ value: c, label: c })) },
   { name: "current_device", label: "Device used before coming to us" },
   { name: "referred_by", label: "Referred by" },
   { name: "address", label: "Address", type: "textarea", wide: true },
@@ -48,7 +51,7 @@ const visitFields: FieldDef[] = [
 
 const blankPatient = {
   name: "", father_name: "", age: null, date_of_birth: null, sex: "", phone: "", whatsapp: "", email: "",
-  city: "", current_device: "", referred_by: "", address: "", notes: "",
+  city: "", pin_code: "", country: "India", current_device: "", referred_by: "", address: "", notes: "",
   ci_counselling_done: false, ci_hospital: "", ci_hospital_type: "", ci_city: "", ci_surgery_date: null,
 };
 const blankDevice = {
@@ -136,7 +139,8 @@ export function PatientDetail() {
         <div><dt>Phone</dt><dd>{p.phone || "—"}</dd></div>
         <div><dt>WhatsApp</dt><dd>{p.whatsapp || "—"}</dd></div>
         <div><dt>Email</dt><dd>{p.email || "—"}</dd></div>
-        <div><dt>City</dt><dd>{p.city || "—"}</dd></div>
+        <div><dt>City</dt><dd>{[p.city, p.pin_code].filter(Boolean).join(" ") || "—"}</dd></div>
+        <div><dt>Country</dt><dd>{p.country || "—"}</dd></div>
         <div><dt>Used before</dt><dd>{p.current_device || "—"}</dd></div>
         <div><dt>Referred by</dt><dd>{p.referred_by || "—"}</dd></div>
       </dl>
