@@ -5,26 +5,54 @@ import { api, getToken, MODULE_LABELS, setToken, User } from "./api";
 import { Leads, LeadDetail } from "./leads";
 import { Patients, PatientDetail } from "./patients";
 import { Users } from "./users";
+import { Audiogram, Wordmark } from "./brand";
 import { useLoad } from "./ui";
 import "./styles.css";
 
 const AuthContext = createContext<{ user: User; logout: () => void }>(null as any);
 export const useAuth = () => useContext(AuthContext);
 
-// Public home page. The full consumer website arrives in stage 4.
+// Public home page. The full consumer website (with spare-part ordering) arrives in stage 4.
+const SERVICES: [string, string][] = [
+  ["Hearing tests", "Pure tone audiometry, impedance and the other tests that show how well each ear hears."],
+  ["Hearing aids", "Try a hearing aid before you decide. We fit it, tune it and service it for as long as you wear it."],
+  ["Cochlear implants", "Counselling, the implant itself, surgery arranged at a hospital you choose, and care afterwards."],
+  ["Spare parts and accessories", "Cables, batteries and coils for the device you already own, sent to you wherever you live."],
+];
+
 function Home() {
   return (
     <div className="public">
       <header>
-        <strong>BioAide Speech &amp; Hearing Services</strong>
-        <Link className="button secondary" to="/backoffice">
+        <Wordmark sub="Speech & Hearing Services" />
+        <Link className="button ghost" to="/backoffice">
           Office login
         </Link>
       </header>
       <main>
-        <h1>Hearing tests, hearing aids and cochlear implant care</h1>
-        <p>Our new website is being built. For appointments, please contact the clinic.</p>
+        <section className="hero">
+          <div>
+            <h1>Hear the room again, not just the loud parts of it.</h1>
+            <p>
+              BioAide is a hearing clinic in New Delhi. We test your hearing, fit hearing aids, and look after
+              cochlear implant patients from the first conversation to years after surgery.
+            </p>
+          </div>
+          <Audiogram />
+        </section>
+        <section className="services">
+          <h2>What we do</h2>
+          <ul>
+            {SERVICES.map(([title, text]) => (
+              <li key={title}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
       </main>
+      <footer>BioAide Speech &amp; Hearing Services, New Delhi</footer>
     </div>
   );
 }
@@ -36,6 +64,10 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const nav = useNavigate();
   return (
     <div className="login">
+      <aside>
+        <Wordmark sub="Speech & Hearing Services" />
+        <p>Leads, patients, devices and reminders in one place.</p>
+      </aside>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -78,7 +110,7 @@ function Office({ user, logout }: { user: User; logout: () => void }) {
     <AuthContext.Provider value={{ user, logout }}>
       <div className="office">
         <nav>
-          <div className="brand">BioAide Office</div>
+          <div className="brand"><Wordmark sub="Office" /></div>
           {link("/backoffice", "Home")}
           {can("leads_patients") && link("/backoffice/leads", "Leads")}
           {can("leads_patients") && link("/backoffice/patients", "Patients")}
@@ -120,7 +152,7 @@ function Dashboard() {
           tiles
             .filter(([k]) => k in data)
             .map(([k, text, to]) => (
-              <Link key={k} to={to} className="tile">
+              <Link key={k} to={to} className={"tile" + ((k === "follow_ups_due" || k === "services_due") && data[k] > 0 ? " due" : "")}>
                 <b>{data[k]}</b>
                 <span>{text}</span>
               </Link>
