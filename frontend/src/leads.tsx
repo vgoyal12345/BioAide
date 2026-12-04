@@ -70,7 +70,7 @@ export function Leads() {
       <div className="filters">
         <input placeholder="Search name, phone or email" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
-          <option value="">All statuses</option>
+          <option value="">Current leads</option>
           {[...STATUSES, "converted"].map((s) => (
             <option key={s} value={s}>
               {label(s)}

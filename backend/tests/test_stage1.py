@@ -121,6 +121,9 @@ def test_lead_to_patient_flow(client, admin):
     lead = client.get(f"/api/leads/{lead['id']}", headers=admin).json()
     assert lead["status"] == "converted" and lead["patient_id"] == patient["id"]
     assert client.get("/api/leads?due=true", headers=admin).json()["total"] == 0
+    # A converted lead leaves the leads list but can still be found under "Converted".
+    assert lead["id"] not in [l["id"] for l in client.get("/api/leads", headers=admin).json()["items"]]
+    assert lead["id"] in [l["id"] for l in client.get("/api/leads?status=converted", headers=admin).json()["items"]]
 
 
 def test_patient_history_and_reports(client, admin):

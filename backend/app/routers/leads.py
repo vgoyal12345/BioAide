@@ -41,6 +41,10 @@ def list_leads(
         stmt = stmt.where(or_(Lead.name.ilike(like), Lead.phone.ilike(like), Lead.email.ilike(like)))
     if status:
         stmt = stmt.where(Lead.status == status)
+    else:
+        # Converted leads have become patients, so they leave the leads list.
+        # They are kept in the database for reports and can be listed with status=converted.
+        stmt = stmt.where(Lead.status != "converted")
     if source:
         stmt = stmt.where(Lead.source == source)
     if interest:
