@@ -152,26 +152,31 @@ def add_follow_up(
 
 
 @router.post("/{lead_id}/convert", response_model=schemas.PatientOut, status_code=201)
-def convert_lead(lead_id: int, _: User = Depends(access), db: Session = Depends(get_db)):
-    """Create a patient from the lead. The patient ID is generated here."""
+def convert_lead(
+    lead_id: int,
+    body: schemas.PatientIn | None = None,
+    _: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    """Create a patient from the lead. The patient ID is generated here.
+
+    Staff normally complete the missing details first and send them as the body; without a body
+    the patient is created from what the lead already holds.
+    """
     lead = get_lead(lead_id, db)
     if lead.patient_id is not None:
         raise HTTPException(409, "This lead is already a patient")
-    patient = Patient(
-        patient_code=next_patient_code(db),
-        name=lead.name,
-        phone=lead.phone,
-        whatsapp=lead.whatsapp,
-        email=lead.email,
-        city=lead.city,
-        age=lead.age,
-        sex=lead.sex,
-        pin_code=lead.pin_code,
-        country=lead.country,
-        source=lead.source,
-        referred_by=lead.referred_by,
-        notes=lead.notes,
-    )
+    if body is not None:
+        data = body.model_dump()
+        if not data["whatsapp"]:
+            data["whatsapp"] = data["phone"]
+    else:
+        data = dict(
+            name=lead.name, phone=lead.phone, whatsapp=lead.whatsapp, email=lead.email, city=lead.city,
+            age=lead.age, sex=lead.sex, pin_code=lead.pin_code, country=lead.country,
+            source=lead.source, referred_by=lead.referred_by, notes=lead.notes,
+        )
+    patient = Patient(patient_code=next_patient_code(db), **data)
     db.add(patient)
     db.flush()
     lead.patient_id = patient.id

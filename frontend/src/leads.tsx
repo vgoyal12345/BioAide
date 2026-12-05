@@ -158,7 +158,6 @@ export function LeadDetail() {
   const { data: lead, error, reload } = useLoad(() => api(`/leads/${id}`), [id]);
   const [editing, setEditing] = useState(false);
   const [logging, setLogging] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
   if (error) return <p className="error">{error}</p>;
   if (!lead) return null;
   const converted = lead.status === "converted";
@@ -170,15 +169,8 @@ export function LeadDetail() {
     if (method === "email") window.open(`mailto:${lead.email}?subject=${encodeURIComponent("BioAide Speech & Hearing Services")}&body=${encodeURIComponent(greeting)}`);
     setLogging(method);
   };
-  const convert = async () => {
-    if (!window.confirm(`Create a patient record for ${lead.name}?`)) return;
-    try {
-      const p = await api(`/leads/${id}/convert`, { method: "POST" });
-      nav(`/backoffice/patients/${p.id}`);
-    } catch (e: any) {
-      setMessage(e.message);
-    }
-  };
+  // Conversion goes through the registration form so missing details can be completed first.
+  const convert = () => nav(`/backoffice/register?lead=${id}`);
   return (
     <>
       <p><Link to="/backoffice/leads">← All leads</Link></p>
@@ -197,7 +189,6 @@ export function LeadDetail() {
           )}
         </div>
       </div>
-      {message && <p className="error">{message}</p>}
       <dl className="facts">
         <div><dt>Phone</dt><dd>{lead.phone || "—"}</dd></div>
         <div><dt>WhatsApp</dt><dd>{lead.whatsapp || "—"}</dd></div>

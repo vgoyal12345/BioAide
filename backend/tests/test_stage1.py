@@ -266,6 +266,25 @@ def test_registration_lookup_finds_patients_and_leads(client, admin):
     assert client.get("/api/patients/lookup?phone=9876543210").status_code == 401
 
 
+def test_convert_with_completed_details(client, admin):
+    lead = client.post("/api/leads", headers=admin, json={"name": "Dev Malhotra", "phone": "9555500001", "source": "referral", "referred_by": "Dr Rao"}).json()
+    client.post(f"/api/leads/{lead['id']}/follow-ups", headers=admin, json={"method": "call", "note": "Wants a hearing aid trial"})
+    r = client.post(
+        f"/api/leads/{lead['id']}/convert",
+        headers=admin,
+        json={"name": "Dev Malhotra", "father_name": "S Malhotra", "age": 67, "sex": "male", "phone": "9555500001",
+              "address": "12 Park Road", "city": "New Delhi", "pin_code": "110001", "source": "referral", "referred_by": "Dr Rao"},
+    )
+    assert r.status_code == 201, r.text
+    p = client.get(f"/api/patients/{r.json()['id']}", headers=admin).json()
+    assert p["father_name"] == "S Malhotra" and p["address"] == "12 Park Road" and p["age"] == 67 and p["whatsapp"] == "9555500001"
+    history = client.get(f"/api/patients/{p['id']}/leads", headers=admin).json()
+    assert history[0]["status"] == "converted" and history[0]["follow_ups"][0]["note"] == "Wants a hearing aid trial"
+    # A name is still required.
+    other = client.post("/api/leads", headers=admin, json={"name": "Temp"}).json()
+    assert client.post(f"/api/leads/{other['id']}/convert", headers=admin, json={"name": ""}).status_code == 422
+
+
 def test_missing_columns_are_added_to_an_existing_database():
     import sqlalchemy as sa
 
