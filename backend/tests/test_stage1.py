@@ -260,6 +260,17 @@ def test_registration_lookup_finds_patients_and_leads(client, admin):
     assert {f["kind"] for f in lookup(phone="9876543210", email="arjun@example.com")} == {"patient", "lead"}
     assert lookup(phone="9000000001", email="nobody@example.com") == []
     assert lookup() == []
+    # Any ONE of phone, WhatsApp or email matching is enough, even when the others differ.
+    assert [f["kind"] for f in lookup(phone="9000000001", email="kavita@example.com")] == ["patient"]
+    assert [f["kind"] for f in lookup(phone="9876543210", email="someone-else@example.com")] == ["patient"]
+    # A number typed as WhatsApp matches a number stored as phone, and the other way round.
+    assert [f["kind"] for f in lookup(whatsapp="9876543210")] == ["patient"]
+    # Only the 10-digit number is compared: prefixes are ignored, shorter numbers never match.
+    assert [f["kind"] for f in lookup(phone="09876543210")] == ["patient"]
+    assert [f["kind"] for f in lookup(phone="0091 98765 43210")] == ["patient"]
+    client.post("/api/patients", headers=admin, json={"name": "Landline Person", "phone": "26543210"})
+    assert lookup(phone="26543210") == []
+    assert lookup(phone="6543210") == []
     # Once a lead is converted it shows up as the patient, not as a lead.
     client.post(f"/api/leads/{lead['id']}/convert", headers=admin)
     assert [f["kind"] for f in lookup(phone="9123456780")] == ["patient"]

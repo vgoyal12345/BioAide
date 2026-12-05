@@ -85,7 +85,8 @@ def lookup(
 ):
     """Patients and open leads that already have this phone number or email.
     Used by New registration, both for the search boxes and as a check before saving."""
-    numbers = {n for n in (_digits(phone), _digits(whatsapp)) if len(n) >= 7}
+    # Phone numbers are compared on their 10-digit form only; shorter numbers are not compared.
+    numbers = {n for n in (_digits(phone), _digits(whatsapp)) if len(n) == 10}
     email = email.strip().lower()
     if not numbers and not email:
         return []

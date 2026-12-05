@@ -76,7 +76,8 @@ def match_patients(
 ):
     """Existing patients that look like the lead being entered: same phone, same email,
     or a very similar name. Used to offer linking before a new lead is saved."""
-    numbers = {n for n in (_digits(phone), _digits(whatsapp)) if len(n) >= 7}
+    # Phone numbers are compared on their 10-digit form only; shorter numbers are not compared.
+    numbers = {n for n in (_digits(phone), _digits(whatsapp)) if len(n) == 10}
     email = email.strip().lower()
     wanted = _name(name)
     found: list[tuple[int, schemas.PatientMatch]] = []
