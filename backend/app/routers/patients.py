@@ -5,10 +5,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import schemas, storage
+from .. import audit, schemas, storage
 from ..config import settings
 from ..db import get_db
-from ..models import Lead, Patient, PatientDevice, Report, Trial, User, Visit
+from ..models import ChangeLog, Lead, Patient, PatientDevice, Report, Trial, User, Visit
 from ..security import require_module
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
@@ -113,13 +113,19 @@ def lookup(
     return found[:20]
 
 
+def _device_name(d) -> str:
+    return " ".join(x for x in [d.device_type.replace("_", " ").capitalize(), d.model, d.serial_number] if x)
+
+
 @router.post("", response_model=schemas.PatientDetail, status_code=201)
-def create_patient(body: schemas.PatientIn, _: User = Depends(access), db: Session = Depends(get_db)):
+def create_patient(body: schemas.PatientIn, user: User = Depends(access), db: Session = Depends(get_db)):
     data = body.model_dump()
     if not data["whatsapp"]:
         data["whatsapp"] = data["phone"]  # WhatsApp is the phone number unless told otherwise
     patient = Patient(patient_code=next_patient_code(db), **data)
     db.add(patient)
+    db.flush()
+    audit.record(db, patient.id, user, "added", "Patient", "Registered as a new patient", audit.filled(data))
     db.commit()
     return patient
 
@@ -131,10 +137,18 @@ def read_patient(patient_id: int, _: User = Depends(access), db: Session = Depen
 
 @router.put("/{patient_id}", response_model=schemas.PatientDetail)
 def update_patient(
-    patient_id: int, body: schemas.PatientIn, _: User = Depends(access), db: Session = Depends(get_db)
+    patient_id: int, body: schemas.PatientIn, user: User = Depends(access), db: Session = Depends(get_db)
 ):
     patient = get_patient(patient_id, db)
-    for key, value in body.model_dump().items():
+    data = body.model_dump()
+    # Personal details and the cochlear implant case are edited on separate forms; log them separately.
+    implant = {k: v for k, v in data.items() if k.startswith("ci_")}
+    personal = {k: v for k, v in data.items() if not k.startswith("ci_")}
+    if changes := audit.differences(patient, personal):
+        audit.record(db, patient.id, user, "changed", "Patient details", "", changes)
+    if changes := audit.differences(patient, implant):
+        audit.record(db, patient.id, user, "changed", "Cochlear implant case", "", changes)
+    for key, value in data.items():
         setattr(patient, key, value)
     db.commit()
     return patient
@@ -147,14 +161,22 @@ def patient_leads(patient_id: int, _: User = Depends(access), db: Session = Depe
     return db.scalars(select(Lead).where(Lead.patient_id == patient_id).order_by(Lead.id.desc())).all()
 
 
+@router.get("/{patient_id}/history", response_model=list[schemas.ChangeLogOut])
+def patient_history(patient_id: int, _: User = Depends(access), db: Session = Depends(get_db)):
+    """Everything added to or changed on this patient record, oldest first. Read-only."""
+    get_patient(patient_id, db)
+    return db.scalars(select(ChangeLog).where(ChangeLog.patient_id == patient_id).order_by(ChangeLog.id)).all()
+
+
 # ---- devices ----
 @router.post("/{patient_id}/devices", response_model=schemas.DeviceOut, status_code=201)
 def add_device(
-    patient_id: int, body: schemas.DeviceIn, _: User = Depends(access), db: Session = Depends(get_db)
+    patient_id: int, body: schemas.DeviceIn, user: User = Depends(access), db: Session = Depends(get_db)
 ):
     get_patient(patient_id, db)
     device = PatientDevice(patient_id=patient_id, **body.model_dump())
     db.add(device)
+    audit.record(db, patient_id, user, "added", "Device", _device_name(device), audit.filled(body.model_dump()))
     db.commit()
     return device
 
@@ -164,33 +186,37 @@ def update_device(
     patient_id: int,
     device_id: int,
     body: schemas.DeviceIn,
-    _: User = Depends(access),
+    user: User = Depends(access),
     db: Session = Depends(get_db),
 ):
     device = get_child(PatientDevice, device_id, patient_id, db)
+    changes = audit.differences(device, body.model_dump())
     for key, value in body.model_dump().items():
         setattr(device, key, value)
+    if changes:
+        audit.record(db, patient_id, user, "changed", "Device", _device_name(device), changes)
     db.commit()
     return device
 
 
 # ---- trials ----
-def _apply_trial(trial: Trial, body: schemas.TrialIn) -> None:
-    for key, value in body.model_dump().items():
-        setattr(trial, key, value)
+def _trial_values(body: schemas.TrialIn) -> dict:
+    data = body.model_dump()
     # A trial with a result has ended; record today if no finish date was given.
-    if trial.result and trial.end_date is None:
-        trial.end_date = max(date.today(), trial.start_date)
+    if data["result"] and data["end_date"] is None:
+        data["end_date"] = max(date.today(), data["start_date"])
+    return data
 
 
 @router.post("/{patient_id}/trials", response_model=schemas.TrialOut, status_code=201)
 def add_trial(
-    patient_id: int, body: schemas.TrialIn, _: User = Depends(access), db: Session = Depends(get_db)
+    patient_id: int, body: schemas.TrialIn, user: User = Depends(access), db: Session = Depends(get_db)
 ):
     get_patient(patient_id, db)
-    trial = Trial(patient_id=patient_id)
-    _apply_trial(trial, body)
+    data = _trial_values(body)
+    trial = Trial(patient_id=patient_id, **data)
     db.add(trial)
+    audit.record(db, patient_id, user, "added", "Trial", _device_name(trial), audit.filled(data))
     db.commit()
     return trial
 
@@ -200,11 +226,16 @@ def update_trial(
     patient_id: int,
     trial_id: int,
     body: schemas.TrialIn,
-    _: User = Depends(access),
+    user: User = Depends(access),
     db: Session = Depends(get_db),
 ):
     trial = get_child(Trial, trial_id, patient_id, db)
-    _apply_trial(trial, body)
+    data = _trial_values(body)
+    changes = audit.differences(trial, data)
+    for key, value in data.items():
+        setattr(trial, key, value)
+    if changes:
+        audit.record(db, patient_id, user, "changed", "Trial", _device_name(trial), changes)
     db.commit()
     return trial
 
@@ -217,6 +248,7 @@ def add_visit(
     get_patient(patient_id, db)
     visit = Visit(patient_id=patient_id, seen_by=user.name, **body.model_dump())
     db.add(visit)
+    audit.record(db, patient_id, user, "added", "Visit", audit.show(visit.visit_date), audit.filled(body.model_dump()))
     db.commit()
     return visit
 
@@ -226,12 +258,15 @@ def update_visit(
     patient_id: int,
     visit_id: int,
     body: schemas.VisitIn,
-    _: User = Depends(access),
+    user: User = Depends(access),
     db: Session = Depends(get_db),
 ):
     visit = get_child(Visit, visit_id, patient_id, db)
+    changes = audit.differences(visit, body.model_dump())
     for key, value in body.model_dump().items():
         setattr(visit, key, value)
+    if changes:
+        audit.record(db, patient_id, user, "changed", "Visit", audit.show(visit.visit_date), changes)
     db.commit()
     return visit
 
@@ -265,6 +300,7 @@ async def upload_report(
         uploaded_by=user.name,
     )
     db.add(report)
+    audit.record(db, patient_id, user, "added", "Report", title, [{"field": "File", "old": "", "new": report.filename}])
     db.commit()
     return report
 
@@ -287,9 +323,10 @@ def download_report(
 
 @router.delete("/{patient_id}/reports/{report_id}", status_code=204)
 def delete_report(
-    patient_id: int, report_id: int, _: User = Depends(access), db: Session = Depends(get_db)
+    patient_id: int, report_id: int, user: User = Depends(access), db: Session = Depends(get_db)
 ):
     report = get_child(Report, report_id, patient_id, db)
+    audit.record(db, patient_id, user, "deleted", "Report", report.title, [{"field": "File", "old": report.filename, "new": ""}])
     storage.delete(report.storage_key)
     db.delete(report)
     db.commit()

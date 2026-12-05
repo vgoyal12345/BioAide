@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import schemas
+from .. import audit, schemas
 from ..db import get_db
 from ..models import FollowUp, Lead, Patient, User
 from ..security import require_module
@@ -156,7 +156,7 @@ def add_follow_up(
 def convert_lead(
     lead_id: int,
     body: schemas.PatientIn | None = None,
-    _: User = Depends(access),
+    user: User = Depends(access),
     db: Session = Depends(get_db),
 ):
     """Create a patient from the lead. The patient ID is generated here.
@@ -180,6 +180,7 @@ def convert_lead(
     patient = Patient(patient_code=next_patient_code(db), **data)
     db.add(patient)
     db.flush()
+    audit.record(db, patient.id, user, "added", "Patient", "Created from a lead", audit.filled(data))
     lead.patient_id = patient.id
     lead.status = "converted"
     lead.next_follow_up = None

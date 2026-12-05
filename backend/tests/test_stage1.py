@@ -331,6 +331,46 @@ def test_device_trials(client, admin):
     assert "active_trials" in client.get("/api/dashboard", headers=admin).json()
 
 
+def test_change_history(client, admin):
+    pid = client.post("/api/patients", headers=admin, json={"name": "History Patient", "phone": "9444400001", "city": "Delhi"}).json()["id"]
+    base = f"/api/patients/{pid}"
+    full = client.get(base, headers=admin).json()
+    editable = {k: full[k] for k in full if k not in ("id", "patient_code", "created_at", "devices", "trials", "visits", "reports")}
+
+    client.put(base, headers=admin, json=editable)  # saving with nothing changed logs nothing
+    client.put(base, headers=admin, json={**editable, "city": "Noida", "age": 40})
+    client.put(base, headers=admin, json={**editable, "city": "Noida", "age": 40, "ci_hospital": "AIIMS", "ci_counselling_done": True})
+    d = client.post(f"{base}/devices", headers=admin, json={"device_type": "hearing_aid", "model": "Model X", "serial_number": "SN-1"}).json()
+    client.put(f"{base}/devices/{d['id']}", headers=admin, json={"device_type": "hearing_aid", "model": "Model X", "serial_number": "SN-1", "next_service_on": "2027-01-15"})
+    t = client.post(f"{base}/trials", headers=admin, json={"model": "Trial Y", "start_date": "2026-12-01"}).json()
+    client.put(f"{base}/trials/{t['id']}", headers=admin, json={"model": "Trial Y", "start_date": "2026-12-01", "result": "abandoned"})
+    client.post(f"{base}/visits", headers=admin, json={"visit_date": "2026-12-02", "purpose": "Fitting"})
+    r = client.post(f"{base}/reports", headers=admin, data={"title": "Audiogram"}, files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")}).json()
+    client.delete(f"{base}/reports/{r['id']}", headers=admin)
+
+    h = client.get(f"{base}/history", headers=admin).json()
+    assert [(e["action"], e["section"]) for e in h] == [
+        ("added", "Patient"), ("changed", "Patient details"), ("changed", "Cochlear implant case"),
+        ("added", "Device"), ("changed", "Device"), ("added", "Trial"), ("changed", "Trial"),
+        ("added", "Visit"), ("added", "Report"), ("deleted", "Report"),
+    ]
+    assert all(e["user_name"] == "Main Administrator" for e in h)
+    assert {"field": "City", "old": "Delhi", "new": "Noida"} in h[1]["changes"]
+    assert {"field": "Age", "old": "", "new": "40"} in h[1]["changes"] and len(h[1]["changes"]) == 2
+    assert {"field": "Counselling done", "old": "No", "new": "Yes"} in h[2]["changes"]
+    assert h[4]["changes"] == [{"field": "Next service date", "old": "", "new": "15 Jan 2027"}]
+    assert {"field": "Result", "old": "", "new": "abandoned"} in h[6]["changes"]
+    # The history is read-only: there is no way to change or remove an entry.
+    assert client.put(f"{base}/history", headers=admin, json={}).status_code == 405
+    assert client.delete(f"{base}/history", headers=admin).status_code == 405
+    assert client.get(f"{base}/history").status_code == 401
+    # A patient created from a lead starts its history too.
+    lead = client.post("/api/leads", headers=admin, json={"name": "Lead Person", "phone": "9444400002"}).json()
+    p2 = client.post(f"/api/leads/{lead['id']}/convert", headers=admin).json()
+    h2 = client.get(f"/api/patients/{p2['id']}/history", headers=admin).json()
+    assert h2[0]["item"] == "Created from a lead"
+
+
 def test_missing_columns_are_added_to_an_existing_database():
     import sqlalchemy as sa
 

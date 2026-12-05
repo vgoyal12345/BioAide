@@ -117,7 +117,7 @@ export const trialDevice = (t: any) => (
   </>
 );
 
-type Dialog = null | { kind: "patient" | "implant" | "device" | "trial" | "visit" | "report"; row?: any };
+type Dialog = null | { kind: "patient" | "implant" | "device" | "trial" | "visit" | "report" | "history"; row?: any };
 
 export function PatientDetail() {
   const { id } = useParams();
@@ -145,7 +145,10 @@ export function PatientDetail() {
       <p><Link to="/backoffice/patients">← All patients</Link></p>
       <div className="bar">
         <h1>{p.name} <span className="tag">{p.patient_code}</span></h1>
-        <button className="secondary" onClick={() => setDialog({ kind: "patient" })}>Edit details</button>
+        <div>
+          <button className="secondary" onClick={() => setDialog({ kind: "history" })}>Change history</button>{" "}
+          <button className="secondary" onClick={() => setDialog({ kind: "patient" })}>Edit details</button>
+        </div>
       </div>
       {message && <p className="error">{message}</p>}
       <dl className="facts">
@@ -308,6 +311,7 @@ export function PatientDetail() {
         <FormDialog title={dialog.row ? "Edit visit" : "Add visit"} defs={visitFields} initial={dialog.row || { visit_date: today(), purpose: "", notes: "" }} onClose={close}
           onSave={(v) => (dialog.row ? api(`${base}/visits/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/visits`, { body: v })).then(reload)} />
       )}
+      {dialog?.kind === "history" && <ChangeHistory base={base} name={p.name} onClose={close} />}
       {dialog?.kind === "report" && <ReportUpload base={base} onClose={close} onDone={reload} />}
     </>
   );
@@ -355,6 +359,50 @@ function ReportUpload({ base, onClose, onDone }: { base: string; onClose: () => 
           <button type="submit" disabled={busy}>{busy ? "Uploading…" : "Upload"}</button>
         </div>
       </form>
+    </div>
+  );
+}
+
+const fmtDateTime = (d: string) =>
+  new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+// Read-only list of everything added to or changed on the patient record, oldest first.
+function ChangeHistory({ base, name, onClose }: { base: string; name: string; onClose: () => void }) {
+  const { data, error } = useLoad<any[]>(() => api(`${base}/history`), [base]);
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="Change history">
+      <div className="dialog wide">
+        <h2>Change history for {name}</h2>
+        <p className="muted">Oldest first. This record is kept by the system and cannot be edited.</p>
+        {error && <p className="error">{error}</p>}
+        {data && data.length === 0 && <p>No changes have been recorded yet. Changes made before this feature was added are not shown.</p>}
+        <ol className="changes">
+          {data?.map((e) => (
+            <li key={e.id}>
+              <div className="when">
+                <b>{fmtDateTime(e.at)}</b> by {e.user_name}
+              </div>
+              <div>
+                <span className={`tag change-${e.action}`}>{label(e.action)}</span> <b>{e.section}</b>
+                {e.item && <span className="muted"> {e.item}</span>}
+              </div>
+              {e.changes.length > 0 && (
+                <table>
+                  <thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>
+                  <tbody>
+                    {e.changes.map((c: any, i: number) => (
+                      <tr key={i}><td>{c.field}</td><td>{c.old || "—"}</td><td>{c.new || "—"}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </li>
+          ))}
+        </ol>
+        <div className="actions">
+          <button type="button" onClick={onClose}>Close</button>
+        </div>
+      </div>
     </div>
   );
 }

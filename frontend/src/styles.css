@@ -163,6 +163,20 @@ td a:hover { text-decoration: underline; }
 .history { margin-bottom: 1rem; }
 .history > p { margin: 0 0 0.5rem; }
 
+/* Menu group and change history */
+.office nav .navgroup { display: flex; flex-direction: column; gap: 0.15rem; margin: 0.35rem 0; }
+.office nav .navgroup > span { padding: 0.35rem 0.75rem 0.1rem; font-size: 0.8rem; color: #8ea4ba; font-weight: 600; }
+.office nav .navgroup a { margin-left: 0.75rem; }
+.dialog.wide { max-width: 820px; }
+.changes { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.changes li { border-left: 3px solid var(--line); padding-left: 0.9rem; display: grid; gap: 0.35rem; }
+.changes .when { font-size: 0.9rem; color: var(--muted); }
+.changes .when b { color: var(--ink); }
+.changes table th, .changes table td { padding: 0.35rem 0.7rem; font-size: 0.9rem; }
+.tag.change-added { background: var(--ok-wash); color: var(--ok); }
+.tag.change-changed { background: var(--left-wash); color: var(--left-dark); }
+.tag.change-deleted { background: var(--right-wash); color: #a3281f; }
+
 /* New registration */
 .office nav a.button.register { background: var(--left); color: #fff; border: none; text-align: center; margin: 0 0 0.9rem; border-radius: 999px; font-weight: 600; }
 .office nav a.button.register:hover { background: var(--left-dark); }
@@ -207,6 +221,8 @@ fieldset { border: 1.5px solid var(--line); border-radius: 10px; display: grid; 
   .office nav { flex-direction: row; flex-wrap: wrap; position: static; height: auto; }
   .office nav .brand { width: 100%; padding-bottom: 0.5rem; }
   .office nav a { border-left: none; }
+  .office nav .navgroup { flex-direction: row; align-items: center; margin: 0; }
+  .office nav .navgroup a { margin-left: 0; }
   .office nav .who { margin: 0 0 0 auto; display: flex; align-items: center; border-top: none; padding: 0; }
   .office section { padding: 1.25rem 1rem 3rem; overflow-x: auto; }
   .grid { grid-template-columns: 1fr; }

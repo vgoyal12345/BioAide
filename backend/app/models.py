@@ -150,6 +150,20 @@ class Trial(Base):
     patient: Mapped["Patient"] = relationship(back_populates="trials")
 
 
+class ChangeLog(Base):
+    """One entry in a patient's change history. Added by the system, never edited."""
+
+    __tablename__ = "change_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    user_name: Mapped[str] = mapped_column(String(120))
+    action: Mapped[str] = mapped_column(String(20))  # added / changed / deleted
+    section: Mapped[str] = mapped_column(String(40))  # Patient details, Device, Trial, Visit, Report...
+    item: Mapped[str] = mapped_column(String(200), default="")  # which device, trial, visit or report
+    changes: Mapped[list] = mapped_column(JSON, default=list)  # [{field, old, new}]
+
+
 class Visit(Base):
     __tablename__ = "visits"
     id: Mapped[int] = mapped_column(primary_key=True)

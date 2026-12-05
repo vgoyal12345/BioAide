@@ -276,6 +276,22 @@ class PatientDetail(PatientOut):
     reports: list[ReportOut]
 
 
+class FieldChange(BaseModel):
+    field: str
+    old: str
+    new: str
+
+
+class ChangeLogOut(ORM):
+    id: int
+    at: datetime
+    user_name: str
+    action: str
+    section: str
+    item: str
+    changes: list[FieldChange]
+
+
 class ExistingRecord(BaseModel):
     """A lead or patient that already has the phone number or email being registered."""
     kind: Literal["patient", "lead"]

@@ -121,8 +121,13 @@ function Office({ user, logout }: { user: User; logout: () => void }) {
           {link("/backoffice", "Home")}
           {can("leads_patients") && link("/backoffice/leads", "Leads")}
           {can("leads_patients") && link("/backoffice/patients", "Patients")}
-          {can("leads_patients") && link("/backoffice/trials/active", "Active trials")}
-          {can("leads_patients") && link("/backoffice/trials/abandoned", "Abandoned trials")}
+          {can("leads_patients") && (
+            <div className="navgroup" role="group" aria-label="Trials">
+              <span>Trials</span>
+              {link("/backoffice/trials/active", "Active")}
+              {link("/backoffice/trials/abandoned", "Abandoned")}
+            </div>
+          )}
           {can("billing") && link("/backoffice/billing", "Billing")}
           {can("inventory") && link("/backoffice/inventory", "Inventory")}
           {can("reminders") && link("/backoffice/reminders", "Reminders")}
