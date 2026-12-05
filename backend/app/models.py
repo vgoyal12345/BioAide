@@ -98,6 +98,10 @@ class Patient(Base):
     ci_city: Mapped[str] = mapped_column(String(80), default="")
     ci_surgery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # A deleted patient is never removed from the database. It is only marked here and then
+    # left out of every screen, list, search, count and duplicate check.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    deleted_by: Mapped[str] = mapped_column(String(120), default="")
     devices: Mapped[list["PatientDevice"]] = relationship(
         back_populates="patient", cascade="all, delete-orphan", order_by="PatientDevice.id.desc()"
     )

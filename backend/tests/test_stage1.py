@@ -371,6 +371,52 @@ def test_change_history(client, admin):
     assert h2[0]["item"] == "Created from a lead"
 
 
+def test_deleted_patient_stays_in_database_but_is_hidden_everywhere(client, admin):
+    import sqlalchemy as sa
+
+    from app.db import engine
+
+    lead = client.post("/api/leads", headers=admin, json={"name": "Gone Person", "phone": "9666600001", "email": "gone@example.com"}).json()
+    pid = client.post(f"/api/leads/{lead['id']}/convert", headers=admin).json()["id"]
+    base = f"/api/patients/{pid}"
+    client.post(f"{base}/devices", headers=admin, json={"device_type": "hearing_aid", "serial_number": "SN-GONE", "next_service_on": "2020-01-01"})
+    client.post(f"{base}/trials", headers=admin, json={"model": "Gone trial", "start_date": "2026-12-01"})
+    rep = client.post(f"{base}/reports", headers=admin, data={"title": "R"}, files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")}).json()
+    before = client.get("/api/dashboard", headers=admin).json()
+
+    assert client.delete(base, headers=admin).status_code == 204
+
+    # Gone from every screen, list, search, count and duplicate check.
+    assert client.get(base, headers=admin).status_code == 404
+    assert client.get(f"{base}/history", headers=admin).status_code == 404
+    assert client.get(f"{base}/reports/{rep['id']}/file", headers=admin).status_code == 404
+    assert client.put(base, headers=admin, json={"name": "Back"}).status_code == 404
+    assert client.post(f"{base}/visits", headers=admin, json={"visit_date": "2026-12-02"}).status_code == 404
+    assert client.get("/api/patients?q=Gone Person", headers=admin).json()["total"] == 0
+    assert client.get("/api/patients?q=SN-GONE", headers=admin).json()["total"] == 0
+    assert client.get("/api/patients/lookup", headers=admin, params={"phone": "9666600001", "email": "gone@example.com"}).json() == []
+    assert client.get("/api/leads/match-patients", headers=admin, params={"name": "Gone Person", "phone": "9666600001"}).json() == []
+    assert all(t["patient_id"] != pid for t in client.get("/api/trials?status=active", headers=admin).json())
+    assert lead["id"] not in [l["id"] for l in client.get("/api/leads?status=converted", headers=admin).json()["items"]]
+    after = client.get("/api/dashboard", headers=admin).json()
+    assert after["patients"] == before["patients"] - 1
+    assert after["active_trials"] == before["active_trials"] - 1
+    assert after["services_due"] == before["services_due"] - 1
+    assert client.delete(base, headers=admin).status_code == 404  # already deleted
+
+    # Still in the database, with everything attached, marked as deleted.
+    with engine.begin() as conn:
+        row = conn.execute(sa.text("SELECT name, deleted_at, deleted_by FROM patients WHERE id = :i"), {"i": pid}).one()
+        assert row.name == "Gone Person" and row.deleted_at is not None and row.deleted_by == "Main Administrator"
+        for table in ("patient_devices", "trials", "reports"):
+            assert conn.execute(sa.text(f"SELECT COUNT(*) FROM {table} WHERE patient_id = :i"), {"i": pid}).scalar() == 1
+        assert conn.execute(sa.text("SELECT COUNT(*) FROM change_log WHERE patient_id = :i AND action = 'deleted'"), {"i": pid}).scalar() == 1
+
+    # The same phone number can be registered again, and patient IDs are never reused.
+    fresh = client.post("/api/patients", headers=admin, json={"name": "New Person", "phone": "9666600001"}).json()
+    assert fresh["id"] > pid
+
+
 def test_missing_columns_are_added_to_an_existing_database():
     import sqlalchemy as sa
 

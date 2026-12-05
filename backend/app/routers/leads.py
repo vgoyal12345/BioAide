@@ -35,7 +35,9 @@ def list_leads(
     _: User = Depends(access),
     db: Session = Depends(get_db),
 ):
-    stmt = select(Lead)
+    # Leads that belong to a deleted patient are left out everywhere.
+    deleted_patients = select(Patient.id).where(Patient.deleted_at.is_not(None))
+    stmt = select(Lead).where(or_(Lead.patient_id.is_(None), Lead.patient_id.not_in(deleted_patients)))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Lead.name.ilike(like), Lead.phone.ilike(like), Lead.email.ilike(like)))
@@ -83,6 +85,7 @@ def match_patients(
     found: list[tuple[int, schemas.PatientMatch]] = []
     rows = db.execute(
         select(Patient.id, Patient.patient_code, Patient.name, Patient.phone, Patient.whatsapp, Patient.email, Patient.city)
+        .where(Patient.deleted_at.is_(None))
     )
     for p in rows:
         reason, rank = "", 9

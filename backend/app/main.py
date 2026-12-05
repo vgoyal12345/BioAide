@@ -99,10 +99,16 @@ def dashboard(user: User = Depends(current_user), db: Session = Depends(get_db))
         out["follow_ups_due"] = db.scalar(
             select(func.count()).select_from(Lead).where(open_leads, Lead.next_follow_up <= today)
         )
-        out["patients"] = db.scalar(select(func.count()).select_from(Patient))
-        out["active_trials"] = db.scalar(select(func.count()).select_from(Trial).where(Trial.result == ""))
+        live = Patient.deleted_at.is_(None)  # deleted patients are not counted anywhere
+        out["patients"] = db.scalar(select(func.count()).select_from(Patient).where(live))
+        out["active_trials"] = db.scalar(
+            select(func.count()).select_from(Trial).join(Patient, Patient.id == Trial.patient_id).where(Trial.result == "", live)
+        )
         out["services_due"] = db.scalar(
-            select(func.count()).select_from(PatientDevice).where(PatientDevice.next_service_on <= today)
+            select(func.count())
+            .select_from(PatientDevice)
+            .join(Patient, Patient.id == PatientDevice.patient_id)
+            .where(PatientDevice.next_service_on <= today, Patient.deleted_at.is_(None))
         )
     return out
 
@@ -120,7 +126,7 @@ def list_trials(
     rows = db.execute(
         select(Trial, Patient.name, Patient.patient_code, Patient.phone)
         .join(Patient, Patient.id == Trial.patient_id)
-        .where(Trial.result == result)
+        .where(Trial.result == result, Patient.deleted_at.is_(None))
         .order_by(Trial.start_date.desc(), Trial.id.desc())
         .limit(500)
     )

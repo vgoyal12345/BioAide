@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, downloadFile, label, whatsappLink } from "./api";
 import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
 import { COUNTRIES } from "./countries";
@@ -125,10 +125,20 @@ export function PatientDetail() {
   const { data: enquiries } = useLoad<any[]>(() => api(`/patients/${id}/leads`), [id]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [message, setMessage] = useState("");
+  const nav = useNavigate();
   if (error) return <p className="error">{error}</p>;
   if (!p) return null;
   const close = () => setDialog(null);
   const base = `/patients/${id}`;
+  const removePatient = async () => {
+    if (!window.confirm(`Delete ${p.name} (${p.patient_code})?\n\nThe patient will disappear from all screens, lists and searches.`)) return;
+    try {
+      await api(base, { method: "DELETE" });
+      nav("/backoffice/patients");
+    } catch (e: any) {
+      setMessage(e.message);
+    }
+  };
   const hasImplantCase = p.ci_hospital || p.ci_counselling_done || p.ci_surgery_date || p.devices.some((d: any) => d.device_type === "cochlear_implant");
   const remind = (d: any) =>
     window.open(
@@ -311,6 +321,10 @@ export function PatientDetail() {
         <FormDialog title={dialog.row ? "Edit visit" : "Add visit"} defs={visitFields} initial={dialog.row || { visit_date: today(), purpose: "", notes: "" }} onClose={close}
           onSave={(v) => (dialog.row ? api(`${base}/visits/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/visits`, { body: v })).then(reload)} />
       )}
+      <div className="danger-zone">
+        <button className="danger" onClick={removePatient}>Delete patient</button>
+      </div>
+
       {dialog?.kind === "history" && <ChangeHistory base={base} name={p.name} onClose={close} />}
       {dialog?.kind === "report" && <ReportUpload base={base} onClose={close} onDone={reload} />}
     </>

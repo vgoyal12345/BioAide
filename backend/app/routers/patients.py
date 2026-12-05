@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import audit, schemas, storage
 from ..config import settings
 from ..db import get_db
-from ..models import ChangeLog, Lead, Patient, PatientDevice, Report, Trial, User, Visit
+from ..models import ChangeLog, Lead, Patient, now, PatientDevice, Report, Trial, User, Visit
 from ..security import require_module
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
@@ -32,12 +32,13 @@ def next_patient_code(db: Session) -> str:
 
 def get_patient(patient_id: int, db: Session) -> Patient:
     patient = db.get(Patient, patient_id)
-    if patient is None:
+    if patient is None or patient.deleted_at is not None:
         raise HTTPException(404, "Patient not found")
     return patient
 
 
 def get_child(model, child_id: int, patient_id: int, db: Session):
+    get_patient(patient_id, db)  # a deleted patient's devices, trials, visits and reports are out of reach too
     row = db.get(model, child_id)
     if row is None or row.patient_id != patient_id:
         raise HTTPException(404, "Record not found")
@@ -52,7 +53,7 @@ def list_patients(
     _: User = Depends(access),
     db: Session = Depends(get_db),
 ):
-    stmt = select(Patient)
+    stmt = select(Patient).where(Patient.deleted_at.is_(None))
     if q:
         like = f"%{q.strip()}%"
         by_serial = select(PatientDevice.patient_id).where(PatientDevice.serial_number.ilike(like))
@@ -101,12 +102,14 @@ def lookup(
     found: list[schemas.ExistingRecord] = []
     for p in db.execute(
         select(Patient.id, Patient.patient_code, Patient.name, Patient.phone, Patient.whatsapp, Patient.email, Patient.city)
+        .where(Patient.deleted_at.is_(None))
     ):
         if why := reason(p):
             found.append(schemas.ExistingRecord(kind="patient", id=p.id, code=p.patient_code, name=p.name, phone=p.phone, email=p.email, city=p.city, status="", reason=why))
     # Converted leads are already patients, so only leads still open or closed are listed.
     for l in db.execute(
-        select(Lead.id, Lead.name, Lead.phone, Lead.whatsapp, Lead.email, Lead.city, Lead.status).where(Lead.status != "converted")
+        select(Lead.id, Lead.name, Lead.phone, Lead.whatsapp, Lead.email, Lead.city, Lead.status)
+        .where(Lead.status != "converted", Lead.patient_id.is_(None))
     ):
         if why := reason(l):
             found.append(schemas.ExistingRecord(kind="lead", id=l.id, code="", name=l.name, phone=l.phone, email=l.email, city=l.city, status=l.status, reason=why))
@@ -152,6 +155,16 @@ def update_patient(
         setattr(patient, key, value)
     db.commit()
     return patient
+
+
+@router.delete("/{patient_id}", status_code=204)
+def delete_patient(patient_id: int, user: User = Depends(access), db: Session = Depends(get_db)):
+    """Mark the patient as deleted. Nothing is removed from the database."""
+    patient = get_patient(patient_id, db)
+    patient.deleted_at = now()
+    patient.deleted_by = user.name
+    audit.record(db, patient.id, user, "deleted", "Patient", f"{patient.name} ({patient.patient_code})")
+    db.commit()
 
 
 @router.get("/{patient_id}/leads", response_model=list[schemas.LeadDetail])

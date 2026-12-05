@@ -163,6 +163,10 @@ td a:hover { text-decoration: underline; }
 .history { margin-bottom: 1rem; }
 .history > p { margin: 0 0 0.5rem; }
 
+button.danger { background: #fff; color: #a3281f; border-color: #e7b3ae; }
+button.danger:hover { background: var(--right-wash); border-color: var(--right); }
+.danger-zone { margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+
 /* Menu group and change history */
 .office nav .navgroup { display: flex; flex-direction: column; gap: 0.15rem; margin: 0.35rem 0; }
 .office nav .navgroup > span { padding: 0.35rem 0.75rem 0.1rem; font-size: 0.8rem; color: #8ea4ba; font-weight: 600; }
