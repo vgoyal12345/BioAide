@@ -8,7 +8,7 @@ import { Fields, mirrorPhone } from "./ui";
 
 type Found = { kind: "patient" | "lead"; id: number; code: string; name: string; phone: string; email: string; city: string; status: string; reason: string };
 
-function Matches({ rows }: { rows: Found[] }) {
+function Matches({ rows, onConvert }: { rows: Found[]; onConvert: (lead: Found) => void }) {
   return (
     <table>
       <thead><tr><th>Name</th><th>Record</th><th>Phone</th><th>Email</th><th>City</th><th>Why</th><th></th></tr></thead>
@@ -24,9 +24,15 @@ function Matches({ rows }: { rows: Found[] }) {
             <td>{r.city}</td>
             <td>{r.reason}</td>
             <td className="right">
-              <Link className="button small" to={r.kind === "patient" ? `/backoffice/patients/${r.id}` : `/backoffice/leads/${r.id}`}>
+              <Link className={"button small" + (r.kind === "lead" ? " secondary" : "")} to={r.kind === "patient" ? `/backoffice/patients/${r.id}` : `/backoffice/leads/${r.id}`}>
                 Open {r.kind}
               </Link>
+              {r.kind === "lead" && (
+                <>
+                  {" "}
+                  <button type="button" className="small" onClick={() => onConvert(r)}>Convert to patient</button>
+                </>
+              )}
             </td>
           </tr>
         ))}
@@ -60,6 +66,18 @@ export function Register() {
       // Nothing found: carry what was typed into the form so it is not entered twice.
       if (rows.length === 0)
         setValues({ ...values, phone: values.phone || phone, whatsapp: values.whatsapp || phone, email: values.email || email });
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  // Turns an existing lead into a patient, so its details and follow-up history are kept.
+  const convert = async (lead: Found) => {
+    if (!window.confirm(`Create a patient record for ${lead.name} from this lead?`)) return;
+    setError("");
+    try {
+      const patient = await api(`/leads/${lead.id}/convert`, { method: "POST" });
+      nav(`/backoffice/patients/${patient.id}`);
     } catch (err: any) {
       setError(err.message);
     }
@@ -107,10 +125,11 @@ export function Register() {
         </div>
         {searched && searched.length > 0 && (
           <>
-            <p><b>Already on record.</b> Open the existing record instead of registering again.</p>
-            <Matches rows={searched} />
+            <p><b>Already on record.</b> Open the patient, or convert the lead to a patient, instead of registering again.</p>
+            <Matches rows={searched} onConvert={convert} />
           </>
         )}
+        {error && searched && searched.length > 0 && <p className="error">{error}</p>}
         {searched && searched.length === 0 && <p className="found-none">No patient or lead has this phone number or email. Fill in the details below to register.</p>}
       </form>
 
@@ -125,8 +144,8 @@ export function Register() {
         <Fields defs={patientFields} values={values} onChange={setValues} />
         {clash && (
           <div className="clash">
-            <p><b>This phone number or email is already on record.</b> Open the existing record, or continue only if this is a different person, such as a family member sharing the same phone.</p>
-            <Matches rows={clash} />
+            <p><b>This phone number or email is already on record.</b> Open the patient or convert the lead. Continue only if this is a different person, such as a family member sharing the same phone.</p>
+            <Matches rows={clash} onConvert={convert} />
             <div className="actions">
               <button type="button" className="secondary" disabled={busy} onClick={() => save(true)}>Different person, register anyway</button>
             </div>
