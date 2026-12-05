@@ -52,6 +52,11 @@ export function Register() {
   const [searched, setSearched] = useState<Found[] | null>(null);
   const [values, setValuesRaw] = useState<any>(blankPatient);
   const [clash, setClash] = useState<Found[] | null>(null);
+  // Matches found as soon as staff leave the phone, WhatsApp or email field.
+  const [early, setEarly] = useState<Found[] | null>(null);
+  // The contact details staff have confirmed belong to a different person.
+  const [confirmedFor, setConfirmedFor] = useState("");
+  const contactKey = (v: any) => [v.phone, v.whatsapp, v.email].join("|");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const setValues = (next: any) => {
@@ -62,6 +67,8 @@ export function Register() {
   useEffect(() => {
     setSearched(null);
     setClash(null);
+    setEarly(null);
+    setConfirmedFor("");
     setError("");
     setLead(null);
     if (!leadId) {
@@ -83,6 +90,26 @@ export function Register() {
 
   const lookup = (q: Record<string, string>) => api<Found[]>(`/patients/lookup?${new URLSearchParams(q)}`);
 
+  // Everything on record with these contact details, leaving out the lead being converted.
+  const existing = async (v: any) =>
+    (await lookup({ phone: v.phone, whatsapp: v.whatsapp, email: v.email })).filter(
+      (r) => !(r.kind === "lead" && String(r.id) === leadId)
+    );
+
+  // Runs when staff leave the phone, WhatsApp or email field, so they hear early.
+  const checkEarly = async () => {
+    if (!(values.phone || values.whatsapp || values.email).trim() || contactKey(values) === confirmedFor) {
+      setEarly(null);
+      return;
+    }
+    try {
+      const rows = await existing(values);
+      setEarly(rows.length ? rows : null);
+    } catch {
+      /* the check runs again when Register is pressed */
+    }
+  };
+
   const search = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -101,12 +128,11 @@ export function Register() {
     setError("");
     setBusy(true);
     try {
-      if (!confirmedDifferentPerson) {
+      if (!confirmedDifferentPerson && contactKey(values) !== confirmedFor) {
         // Check again with what is in the form, in case the search above was skipped.
-        const all = await lookup({ phone: values.phone, whatsapp: values.whatsapp, email: values.email });
-        // The lead being converted will always match itself; ignore it.
-        const rows = all.filter((r) => !(r.kind === "lead" && String(r.id) === leadId));
+        const rows = await existing(values);
         if (rows.length) {
+          setEarly(null);
           setClash(rows);
           return;
         }
@@ -166,7 +192,22 @@ export function Register() {
         }}
       >
         <h2>Patient details</h2>
-        <Fields defs={patientFields} values={values} onChange={setValues} />
+        {early && !clash && (
+          <div className="clash">
+            <p><b>This phone number or email is already on record.</b> Open the patient or convert the lead. If this is a different person, such as a family member sharing the same phone, carry on.</p>
+            <Matches rows={early} />
+            <div className="actions">
+              <button type="button" className="secondary" onClick={() => { setConfirmedFor(contactKey(values)); setEarly(null); }}>Different person, carry on</button>
+            </div>
+          </div>
+        )}
+        <div
+          onBlur={(e) => {
+            if (["f-phone", "f-whatsapp", "f-email"].includes((e.target as HTMLElement).id)) checkEarly();
+          }}
+        >
+          <Fields defs={patientFields} values={values} onChange={setValues} />
+        </div>
         {clash && (
           <div className="clash">
             <p><b>This phone number or email is already on record.</b> Open the patient or convert the lead. Continue only if this is a different person, such as a family member sharing the same phone.</p>
