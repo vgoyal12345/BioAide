@@ -6,6 +6,7 @@ import { Leads, LeadDetail } from "./leads";
 import { Patients, PatientDetail } from "./patients";
 import { Users } from "./users";
 import { Register } from "./register";
+import { Trials } from "./trials";
 import { Audiogram, Wordmark } from "./brand";
 import { useLoad } from "./ui";
 import "./styles.css";
@@ -120,6 +121,8 @@ function Office({ user, logout }: { user: User; logout: () => void }) {
           {link("/backoffice", "Home")}
           {can("leads_patients") && link("/backoffice/leads", "Leads")}
           {can("leads_patients") && link("/backoffice/patients", "Patients")}
+          {can("leads_patients") && link("/backoffice/trials/active", "Active trials")}
+          {can("leads_patients") && link("/backoffice/trials/abandoned", "Abandoned trials")}
           {can("billing") && link("/backoffice/billing", "Billing")}
           {can("inventory") && link("/backoffice/inventory", "Inventory")}
           {can("reminders") && link("/backoffice/reminders", "Reminders")}
@@ -148,6 +151,7 @@ function Dashboard() {
     ["follow_ups_due", "Lead follow-ups due", "/backoffice/leads?due=1"],
     ["open_leads", "Open leads", "/backoffice/leads"],
     ["patients", "Patients", "/backoffice/patients"],
+    ["active_trials", "Active trials", "/backoffice/trials/active"],
     ["services_due", "Device services due", "/backoffice/patients"],
   ];
   return (
@@ -201,6 +205,8 @@ function App() {
         <Route index element={<Dashboard />} />
         <Route path="leads" element={guard("leads_patients", <Leads />)} />
         <Route path="leads/:id" element={guard("leads_patients", <LeadDetail />)} />
+        <Route path="trials/active" element={guard("leads_patients", <Trials status="active" />)} />
+        <Route path="trials/abandoned" element={guard("leads_patients", <Trials status="abandoned" />)} />
         <Route path="register" element={guard("leads_patients", <Register />)} />
         <Route path="patients" element={guard("leads_patients", <Patients />)} />
         <Route path="patients/:id" element={guard("leads_patients", <PatientDetail />)} />

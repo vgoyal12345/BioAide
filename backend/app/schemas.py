@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from .models import MODULES
 
@@ -178,6 +178,37 @@ class DeviceOut(ORM, DeviceIn):
     ear: str
 
 
+class TrialIn(BaseModel):
+    device: str = Field(default="", max_length=200)
+    start_date: date
+    end_date: date | None = None
+    result: Literal["", "bought", "abandoned"] = ""
+    notes: str = ""
+
+    @model_validator(mode="after")
+    def dates_in_order(self):
+        if self.end_date and self.end_date < self.start_date:
+            raise ValueError("The finish date cannot be before the start date")
+        return self
+
+
+class TrialOut(ORM):
+    id: int
+    patient_id: int
+    device: str
+    start_date: date
+    end_date: date | None
+    result: str
+    notes: str
+
+
+class TrialRow(TrialOut):
+    """A trial with the patient it belongs to, for the trial lists."""
+    patient_name: str
+    patient_code: str
+    patient_phone: str
+
+
 class VisitIn(BaseModel):
     visit_date: date
     purpose: str = ""
@@ -228,6 +259,7 @@ class PatientOut(ORM):
 
 class PatientDetail(PatientOut):
     devices: list[DeviceOut]
+    trials: list[TrialOut]
     visits: list[VisitOut]
     reports: list[ReportOut]
 

@@ -148,6 +148,9 @@ td a:hover { text-decoration: underline; }
 .tag.new { background: var(--left-wash); color: var(--left-dark); }
 .tag.in_follow_up { background: #fff1cc; color: #7a5300; }
 .tag.converted { background: var(--ok-wash); color: var(--ok); }
+.tag.trial-active { background: #fff1cc; color: #7a5300; }
+.tag.trial-bought { background: var(--ok-wash); color: var(--ok); }
+.tag.trial-abandoned { background: var(--right-wash); color: #a3281f; }
 .overdue { color: var(--right); font-weight: 600; }
 .muted { color: var(--muted); }
 .error { color: #b3261e; background: var(--right-wash); padding: 0.5rem 0.75rem; border-radius: 8px; margin: 0; }

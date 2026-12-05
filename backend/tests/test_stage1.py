@@ -296,6 +296,36 @@ def test_convert_with_completed_details(client, admin):
     assert client.post(f"/api/leads/{other['id']}/convert", headers=admin, json={"name": ""}).status_code == 422
 
 
+def test_device_trials(client, admin):
+    pid = client.post("/api/patients", headers=admin, json={"name": "Trial Patient", "phone": "9333300001"}).json()["id"]
+    base = f"/api/patients/{pid}/trials"
+
+    def listed(status):
+        return [t["id"] for t in client.get(f"/api/trials?status={status}", headers=admin).json() if t["patient_id"] == pid]
+
+    r = client.post(base, headers=admin, json={"device": "Hearing aid model X", "start_date": "2026-12-01", "end_date": "2026-12-15", "notes": "Right ear"})
+    assert r.status_code == 201, r.text
+    t1 = r.json()
+    assert t1["result"] == ""
+    t2 = client.post(base, headers=admin, json={"device": "Model Y", "start_date": "2026-11-01"}).json()
+    assert sorted(listed("active")) == sorted([t1["id"], t2["id"]]) and listed("abandoned") == []
+    row = [t for t in client.get("/api/trials?status=active", headers=admin).json() if t["id"] == t1["id"]][0]
+    assert row["patient_name"] == "Trial Patient" and row["patient_code"].startswith("BA-")
+
+    # Recording a result ends the trial and moves it between the lists.
+    r = client.put(f"{base}/{t2['id']}", headers=admin, json={"device": "Model Y", "start_date": "2026-11-01", "result": "abandoned", "notes": "Too loud"})
+    assert r.status_code == 200 and r.json()["end_date"] is not None  # finish date filled in
+    client.put(f"{base}/{t1['id']}", headers=admin, json={"device": "Hearing aid model X", "start_date": "2026-12-01", "end_date": "2026-12-15", "result": "bought"})
+    assert listed("active") == [] and listed("abandoned") == [t2["id"]] and listed("bought") == [t1["id"]]
+
+    detail = client.get(f"/api/patients/{pid}", headers=admin).json()
+    assert len(detail["trials"]) == 2
+    bad = client.post(base, headers=admin, json={"start_date": "2026-12-10", "end_date": "2026-12-01"})
+    assert bad.status_code == 422
+    assert client.get("/api/trials?status=active").status_code == 401
+    assert "active_trials" in client.get("/api/dashboard", headers=admin).json()
+
+
 def test_missing_columns_are_added_to_an_existing_database():
     import sqlalchemy as sa
 

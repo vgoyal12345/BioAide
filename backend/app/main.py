@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, SessionLocal, engine, get_db
-from .models import Lead, Patient, PatientDevice, User
+from . import schemas
+from .models import Lead, Patient, PatientDevice, Trial, User
 from .routers import auth, leads, patients
-from .security import current_user, hash_password
+from .security import current_user, hash_password, require_module
 
 
 def add_missing_columns() -> None:
@@ -99,7 +100,34 @@ def dashboard(user: User = Depends(current_user), db: Session = Depends(get_db))
             select(func.count()).select_from(Lead).where(open_leads, Lead.next_follow_up <= today)
         )
         out["patients"] = db.scalar(select(func.count()).select_from(Patient))
+        out["active_trials"] = db.scalar(select(func.count()).select_from(Trial).where(Trial.result == ""))
         out["services_due"] = db.scalar(
             select(func.count()).select_from(PatientDevice).where(PatientDevice.next_service_on <= today)
         )
     return out
+
+
+@app.get("/api/trials", response_model=list[schemas.TrialRow])
+def list_trials(
+    status: str = "active",
+    _: User = Depends(require_module("leads_patients")),
+    db: Session = Depends(get_db),
+):
+    """Trials across all patients: active (no result yet), abandoned or bought."""
+    result = {"active": "", "abandoned": "abandoned", "bought": "bought"}.get(status)
+    if result is None:
+        return []
+    rows = db.execute(
+        select(Trial, Patient.name, Patient.patient_code, Patient.phone)
+        .join(Patient, Patient.id == Trial.patient_id)
+        .where(Trial.result == result)
+        .order_by(Trial.start_date.desc(), Trial.id.desc())
+        .limit(500)
+    )
+    return [
+        schemas.TrialRow(
+            id=t.id, patient_id=t.patient_id, device=t.device, start_date=t.start_date, end_date=t.end_date,
+            result=t.result, notes=t.notes, patient_name=name, patient_code=code, patient_phone=phone,
+        )
+        for t, name, code, phone in rows
+    ]

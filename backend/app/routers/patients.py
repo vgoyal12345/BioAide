@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import schemas, storage
 from ..config import settings
 from ..db import get_db
-from ..models import Lead, Patient, PatientDevice, Report, User, Visit
+from ..models import Lead, Patient, PatientDevice, Report, Trial, User, Visit
 from ..security import require_module
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
@@ -172,6 +172,41 @@ def update_device(
         setattr(device, key, value)
     db.commit()
     return device
+
+
+# ---- trials ----
+def _apply_trial(trial: Trial, body: schemas.TrialIn) -> None:
+    for key, value in body.model_dump().items():
+        setattr(trial, key, value)
+    # A trial with a result has ended; record today if no finish date was given.
+    if trial.result and trial.end_date is None:
+        trial.end_date = max(date.today(), trial.start_date)
+
+
+@router.post("/{patient_id}/trials", response_model=schemas.TrialOut, status_code=201)
+def add_trial(
+    patient_id: int, body: schemas.TrialIn, _: User = Depends(access), db: Session = Depends(get_db)
+):
+    get_patient(patient_id, db)
+    trial = Trial(patient_id=patient_id)
+    _apply_trial(trial, body)
+    db.add(trial)
+    db.commit()
+    return trial
+
+
+@router.put("/{patient_id}/trials/{trial_id}", response_model=schemas.TrialOut)
+def update_trial(
+    patient_id: int,
+    trial_id: int,
+    body: schemas.TrialIn,
+    _: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    trial = get_child(Trial, trial_id, patient_id, db)
+    _apply_trial(trial, body)
+    db.commit()
+    return trial
 
 
 # ---- visits ----

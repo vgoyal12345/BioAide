@@ -104,6 +104,9 @@ class Patient(Base):
     visits: Mapped[list["Visit"]] = relationship(
         back_populates="patient", cascade="all, delete-orphan", order_by="Visit.visit_date.desc(), Visit.id.desc()"
     )
+    trials: Mapped[list["Trial"]] = relationship(
+        back_populates="patient", cascade="all, delete-orphan", order_by="Trial.start_date.desc(), Trial.id.desc()"
+    )
     reports: Mapped[list["Report"]] = relationship(
         back_populates="patient", cascade="all, delete-orphan", order_by="Report.id.desc()"
     )
@@ -124,6 +127,21 @@ class PatientDevice(Base):
     next_service_on: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     patient: Mapped[Patient] = relationship(back_populates="devices")
+
+
+class Trial(Base):
+    """A device a patient tries before deciding. Active until a result is recorded."""
+
+    __tablename__ = "trials"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
+    device: Mapped[str] = mapped_column(String(200), default="")  # what is being tried
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    result: Mapped[str] = mapped_column(String(20), default="", index=True)  # "" = active, bought, abandoned
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    patient: Mapped["Patient"] = relationship(back_populates="trials")
 
 
 class Visit(Base):
