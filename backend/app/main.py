@@ -126,8 +126,8 @@ def list_trials(
     )
     return [
         schemas.TrialRow(
-            id=t.id, patient_id=t.patient_id, device=t.device, start_date=t.start_date, end_date=t.end_date,
-            result=t.result, notes=t.notes, patient_name=name, patient_code=code, patient_phone=phone,
+            **schemas.TrialOut.model_validate(t).model_dump(),
+            patient_name=name, patient_code=code, patient_phone=phone,
         )
         for t, name, code, phone in rows
     ]

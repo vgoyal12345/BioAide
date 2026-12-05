@@ -303,14 +303,19 @@ def test_device_trials(client, admin):
     def listed(status):
         return [t["id"] for t in client.get(f"/api/trials?status={status}", headers=admin).json() if t["patient_id"] == pid]
 
-    r = client.post(base, headers=admin, json={"device": "Hearing aid model X", "start_date": "2026-12-01", "end_date": "2026-12-15", "notes": "Right ear"})
+    r = client.post(base, headers=admin, json={
+        "device": "Hearing aid model X", "model": "Model X", "product_code": "PX-100", "bar_code": "BOX-777",
+        "serial_number": "SN-TRIAL-1", "ear": "right", "start_date": "2026-12-01", "end_date": "2026-12-15", "notes": "Right ear"})
     assert r.status_code == 201, r.text
     t1 = r.json()
-    assert t1["result"] == ""
+    assert t1["result"] == "" and t1["device_type"] == "hearing_aid" and t1["serial_number"] == "SN-TRIAL-1" and t1["ear"] == "right"
+    # Only hearing aids can be put on trial.
+    assert client.post(base, headers=admin, json={"device_type": "cochlear_implant", "start_date": "2026-12-01"}).status_code == 422
     t2 = client.post(base, headers=admin, json={"device": "Model Y", "start_date": "2026-11-01"}).json()
     assert sorted(listed("active")) == sorted([t1["id"], t2["id"]]) and listed("abandoned") == []
     row = [t for t in client.get("/api/trials?status=active", headers=admin).json() if t["id"] == t1["id"]][0]
     assert row["patient_name"] == "Trial Patient" and row["patient_code"].startswith("BA-")
+    assert row["bar_code"] == "BOX-777" and row["product_code"] == "PX-100"
 
     # Recording a result ends the trial and moves it between the lists.
     r = client.put(f"{base}/{t2['id']}", headers=admin, json={"device": "Model Y", "start_date": "2026-11-01", "result": "abandoned", "notes": "Too loud"})

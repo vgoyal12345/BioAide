@@ -47,7 +47,13 @@ const deviceFields: FieldDef[] = [
 ];
 
 const trialFields: FieldDef[] = [
-  { name: "device", label: "Device on trial", wide: true },
+  { name: "device_type", label: "Device type", type: "select", options: opts(["hearing_aid"]) },
+  { name: "model", label: "Model" },
+  { name: "product_code", label: "Product code" },
+  { name: "bar_code", label: "Box bar code" },
+  { name: "serial_number", label: "Device serial number" },
+  { name: "ear", label: "Ear", type: "select", options: opts(["", "left", "right", "both"]) },
+  { name: "device", label: "Description of the device on trial", wide: true },
   { name: "start_date", label: "Trial start date", type: "date", required: true },
   { name: "end_date", label: "Trial finish date", type: "date" },
   { name: "result", label: "Result", type: "select", options: opts(["", "bought", "abandoned"], { "": "Still on trial" }) },
@@ -102,6 +108,14 @@ export function Patients() {
     </>
   );
 }
+
+// "Hearing aid · Model X · right", followed by the free-text description when there is one.
+export const trialDevice = (t: any) => (
+  <>
+    {[label(t.device_type), t.model, t.ear].filter(Boolean).join(" · ")}
+    {t.device && <div className="muted">{t.device}</div>}
+  </>
+);
 
 type Dialog = null | { kind: "patient" | "implant" | "device" | "trial" | "visit" | "report"; row?: any };
 
@@ -191,11 +205,12 @@ export function PatientDetail() {
         <button onClick={() => setDialog({ kind: "trial" })}>Add trial</button>
       </div>
       <table>
-        <thead><tr><th>Device on trial</th><th>Started</th><th>Finished</th><th>Result</th><th>Notes</th><th></th></tr></thead>
+        <thead><tr><th>Device on trial</th><th>Serial number</th><th>Started</th><th>Finished</th><th>Result</th><th>Notes</th><th></th></tr></thead>
         <tbody>
           {p.trials.map((t: any) => (
             <tr key={t.id}>
-              <td>{t.device || "—"}</td>
+              <td>{trialDevice(t)}</td>
+              <td>{t.serial_number || "—"}</td>
               <td>{fmtDate(t.start_date)}</td>
               <td className={!t.result && t.end_date && t.end_date < today() ? "overdue" : ""}>{fmtDate(t.end_date)}</td>
               <td><span className={`tag trial-${t.result || "active"}`}>{t.result ? label(t.result) : "On trial"}</span></td>
@@ -203,7 +218,7 @@ export function PatientDetail() {
               <td className="right"><button className="secondary small" onClick={() => setDialog({ kind: "trial", row: t })}>{t.result ? "Edit" : "Record result"}</button></td>
             </tr>
           ))}
-          {p.trials.length === 0 && <tr><td colSpan={6}>No trials recorded.</td></tr>}
+          {p.trials.length === 0 && <tr><td colSpan={7}>No trials recorded.</td></tr>}
         </tbody>
       </table>
 
@@ -286,7 +301,7 @@ export function PatientDetail() {
           onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/devices`, { body: v })).then(reload)} />
       )}
       {dialog?.kind === "trial" && (
-        <FormDialog title={dialog.row ? "Trial" : "Add trial"} defs={trialFields} initial={dialog.row || { device: "", start_date: today(), end_date: null, result: "", notes: "" }} onClose={close}
+        <FormDialog title={dialog.row ? "Trial" : "Add trial"} defs={trialFields} initial={dialog.row || { device_type: "hearing_aid", model: "", product_code: "", bar_code: "", serial_number: "", ear: "", device: "", start_date: today(), end_date: null, result: "", notes: "" }} onClose={close}
           onSave={(v) => (dialog.row ? api(`${base}/trials/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/trials`, { body: v })).then(reload)} />
       )}
       {dialog?.kind === "visit" && (

@@ -180,6 +180,12 @@ class DeviceOut(ORM, DeviceIn):
 
 class TrialIn(BaseModel):
     device: str = Field(default="", max_length=200)
+    device_type: Literal["hearing_aid"] = "hearing_aid"  # only hearing aids go out on trial
+    model: str = Field(default="", max_length=160)
+    product_code: str = Field(default="", max_length=80)
+    bar_code: str = Field(default="", max_length=120)
+    serial_number: str = Field(default="", max_length=120)
+    ear: Literal["", "left", "right", "both"] = ""
     start_date: date
     end_date: date | None = None
     result: Literal["", "bought", "abandoned"] = ""
@@ -196,6 +202,12 @@ class TrialOut(ORM):
     id: int
     patient_id: int
     device: str
+    device_type: str
+    model: str
+    product_code: str
+    bar_code: str
+    serial_number: str
+    ear: str
     start_date: date
     end_date: date | None
     result: str

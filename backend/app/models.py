@@ -135,7 +135,13 @@ class Trial(Base):
     __tablename__ = "trials"
     id: Mapped[int] = mapped_column(primary_key=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
-    device: Mapped[str] = mapped_column(String(200), default="")  # what is being tried
+    device: Mapped[str] = mapped_column(String(200), default="")  # free-text description of what is being tried
+    device_type: Mapped[str] = mapped_column(String(30), default="hearing_aid")
+    model: Mapped[str] = mapped_column(String(160), default="")
+    product_code: Mapped[str] = mapped_column(String(80), default="")
+    bar_code: Mapped[str] = mapped_column(String(120), default="")
+    serial_number: Mapped[str] = mapped_column(String(120), default="")
+    ear: Mapped[str] = mapped_column(String(10), default="")  # left / right / both
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     result: Mapped[str] = mapped_column(String(20), default="", index=True)  # "" = active, bought, abandoned
