@@ -384,6 +384,14 @@ def test_deleted_patient_stays_in_database_but_is_hidden_everywhere(client, admi
     rep = client.post(f"{base}/reports", headers=admin, data={"title": "R"}, files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")}).json()
     before = client.get("/api/dashboard", headers=admin).json()
 
+    # Only the main administrator may delete a patient, even from staff with full module access.
+    client.post("/api/users", headers=admin, json={"name": "Front Desk", "email": "desk@clinic.example.com", "password": "desk-pass-1",
+                                                   "modules": ["leads_patients", "billing", "inventory", "reminders", "online_orders", "reports"]})
+    desk = login(client, "desk@clinic.example.com", "desk-pass-1")
+    assert client.delete(base, headers=desk).status_code == 403
+    assert client.get(base, headers=desk).status_code == 200
+    assert client.delete(base).status_code == 401
+
     assert client.delete(base, headers=admin).status_code == 204
 
     # Gone from every screen, list, search, count and duplicate check.

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
 import { api, getToken, MODULE_LABELS, setToken, User } from "./api";
@@ -7,12 +7,11 @@ import { Patients, PatientDetail } from "./patients";
 import { Users } from "./users";
 import { Register } from "./register";
 import { Trials } from "./trials";
+import { AuthContext, useAuth } from "./auth";
 import { Audiogram, Wordmark } from "./brand";
 import { useLoad } from "./ui";
 import "./styles.css";
 
-const AuthContext = createContext<{ user: User; logout: () => void }>(null as any);
-export const useAuth = () => useContext(AuthContext);
 
 // Public home page. The full consumer website (with spare-part ordering) arrives in stage 4.
 const SERVICES: [string, string][] = [

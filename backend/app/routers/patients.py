@@ -9,7 +9,7 @@ from .. import audit, schemas, storage
 from ..config import settings
 from ..db import get_db
 from ..models import ChangeLog, Lead, Patient, now, PatientDevice, Report, Trial, User, Visit
-from ..security import require_module
+from ..security import require_main_admin, require_module
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
 access = require_module("leads_patients")
@@ -158,8 +158,8 @@ def update_patient(
 
 
 @router.delete("/{patient_id}", status_code=204)
-def delete_patient(patient_id: int, user: User = Depends(access), db: Session = Depends(get_db)):
-    """Mark the patient as deleted. Nothing is removed from the database."""
+def delete_patient(patient_id: int, user: User = Depends(require_main_admin), db: Session = Depends(get_db)):
+    """Mark the patient as deleted. Nothing is removed from the database. Main administrator only."""
     patient = get_patient(patient_id, db)
     patient.deleted_at = now()
     patient.deleted_by = user.name

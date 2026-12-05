@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, downloadFile, label, whatsappLink } from "./api";
 import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
 import { COUNTRIES } from "./countries";
+import { useAuth } from "./auth";
 
 const SOURCES = ["social_media", "phone", "walk_in", "referral", "email", "website", "other"];
 
@@ -126,6 +127,7 @@ export function PatientDetail() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [message, setMessage] = useState("");
   const nav = useNavigate();
+  const { user } = useAuth();
   if (error) return <p className="error">{error}</p>;
   if (!p) return null;
   const close = () => setDialog(null);
@@ -321,9 +323,11 @@ export function PatientDetail() {
         <FormDialog title={dialog.row ? "Edit visit" : "Add visit"} defs={visitFields} initial={dialog.row || { visit_date: today(), purpose: "", notes: "" }} onClose={close}
           onSave={(v) => (dialog.row ? api(`${base}/visits/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/visits`, { body: v })).then(reload)} />
       )}
-      <div className="danger-zone">
-        <button className="danger" onClick={removePatient}>Delete patient</button>
-      </div>
+      {user.is_main_admin && (
+        <div className="danger-zone">
+          <button className="danger" onClick={removePatient}>Delete patient</button>
+        </div>
+      )}
 
       {dialog?.kind === "history" && <ChangeHistory base={base} name={p.name} onClose={close} />}
       {dialog?.kind === "report" && <ReportUpload base={base} onClose={close} onDone={reload} />}
