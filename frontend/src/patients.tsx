@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { api, downloadFile, label, whatsappLink } from "./api";
 import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
 import { COUNTRIES } from "./countries";
 
-const patientFields: FieldDef[] = [
+const SOURCES = ["social_media", "phone", "walk_in", "referral", "email", "website", "other"];
+
+export const patientFields: FieldDef[] = [
   { name: "name", label: "Name", required: true },
   { name: "father_name", label: "Father's name" },
   { name: "age", label: "Age", type: "number" },
@@ -17,7 +19,8 @@ const patientFields: FieldDef[] = [
   { name: "pin_code", label: "PIN code" },
   { name: "country", label: "Country", type: "select", options: COUNTRIES.map((c) => ({ value: c, label: c })) },
   { name: "current_device", label: "Device used before coming to us" },
-  { name: "referred_by", label: "Referred by" },
+  { name: "source", label: "How they came to us", type: "select", options: opts(SOURCES) },
+  { name: "referred_by", label: "Referred by (if referral)" },
   { name: "address", label: "Address", type: "textarea", wide: true },
   { name: "notes", label: "Notes", type: "textarea", wide: true },
 ];
@@ -49,9 +52,9 @@ const visitFields: FieldDef[] = [
   { name: "notes", label: "What was done", type: "textarea", wide: true },
 ];
 
-const blankPatient = {
+export const blankPatient = {
   name: "", father_name: "", age: null, date_of_birth: null, sex: "", phone: "", whatsapp: "", email: "",
-  city: "", pin_code: "", country: "India", current_device: "", referred_by: "", address: "", notes: "",
+  city: "", pin_code: "", country: "India", current_device: "", source: "walk_in", referred_by: "", address: "", notes: "",
   ci_counselling_done: false, ci_hospital: "", ci_hospital_type: "", ci_city: "", ci_surgery_date: null,
 };
 const blankDevice = {
@@ -61,14 +64,12 @@ const blankDevice = {
 
 export function Patients() {
   const [q, setQ] = useState("");
-  const [adding, setAdding] = useState(false);
-  const nav = useNavigate();
   const { data, error } = useLoad(() => api(`/patients?q=${encodeURIComponent(q)}&limit=200`), [q]);
   return (
     <>
       <div className="bar">
         <h1>Patients</h1>
-        <button onClick={() => setAdding(true)}>New patient</button>
+        <Link className="button" to="/backoffice/register">New registration</Link>
       </div>
       <div className="filters">
         <input placeholder="Search name, phone, patient ID or device serial number" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -90,15 +91,6 @@ export function Patients() {
         </tbody>
       </table>
       {data && data.total > data.items.length && <p>Showing the first {data.items.length} of {data.total}. Search to narrow down.</p>}
-      {adding && (
-        <FormDialog
-          title="New patient"
-          defs={patientFields}
-          initial={blankPatient}
-          onClose={() => setAdding(false)}
-          onSave={async (v) => nav(`/backoffice/patients/${(await api("/patients", { body: v })).id}`)}
-        />
-      )}
     </>
   );
 }
@@ -143,7 +135,7 @@ export function PatientDetail() {
         <div><dt>City</dt><dd>{[p.city, p.pin_code].filter(Boolean).join(" ") || "—"}</dd></div>
         <div><dt>Country</dt><dd>{p.country || "—"}</dd></div>
         <div><dt>Used before</dt><dd>{p.current_device || "—"}</dd></div>
-        <div><dt>Referred by</dt><dd>{p.referred_by || "—"}</dd></div>
+        <div><dt>Came to us through</dt><dd>{label(p.source)}{p.referred_by && ` (${p.referred_by})`}</dd></div>
       </dl>
       {p.notes && <p className="notes">{p.notes}</p>}
 

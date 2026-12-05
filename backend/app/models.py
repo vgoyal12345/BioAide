@@ -88,6 +88,7 @@ class Patient(Base):
     pin_code: Mapped[str] = mapped_column(String(12), default="")
     country: Mapped[str] = mapped_column(String(60), default="India")
     current_device: Mapped[str] = mapped_column(String(200), default="")
+    source: Mapped[str] = mapped_column(String(30), default="other")  # how they came to the clinic
     referred_by: Mapped[str] = mapped_column(String(120), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     # Cochlear implant case details (blank for other patients).

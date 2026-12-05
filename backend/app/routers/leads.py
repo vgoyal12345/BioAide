@@ -104,9 +104,8 @@ def match_patients(
 
 
 @router.post("", response_model=schemas.LeadDetail, status_code=201)
-def create_lead(body: schemas.LeadCreate, _: User = Depends(access), db: Session = Depends(get_db)):
-    if body.patient_id is not None and db.get(Patient, body.patient_id) is None:
-        raise HTTPException(404, "Patient not found")
+def create_lead(body: schemas.LeadIn, _: User = Depends(access), db: Session = Depends(get_db)):
+    # A lead is always a new person. Existing patients are handled from their patient record.
     data = body.model_dump()
     if not data["whatsapp"]:
         data["whatsapp"] = data["phone"]  # WhatsApp is the phone number unless told otherwise
@@ -169,6 +168,7 @@ def convert_lead(lead_id: int, _: User = Depends(access), db: Session = Depends(
         sex=lead.sex,
         pin_code=lead.pin_code,
         country=lead.country,
+        source=lead.source,
         referred_by=lead.referred_by,
         notes=lead.notes,
     )

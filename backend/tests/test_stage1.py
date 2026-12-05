@@ -234,16 +234,36 @@ def test_match_and_link_to_existing_patient(client, admin):
     assert match(name="Completely Different", phone="9000000000") == []
     assert match(name="Suresh Chand Gupta", phone="9810055555")[0]["id"] == p["id"]
 
-    # Saving the lead linked to the patient keeps it open and blocks a second patient record.
+    # A lead can no longer be attached to an existing patient: the field is ignored.
     r = client.post(
-        "/api/leads", headers=admin, json={"name": "Suresh Chand Gupta", "phone": "9810055555", "interest": "ci_accessories", "patient_id": p["id"]}
+        "/api/leads", headers=admin, json={"name": "Suresh Chand Gupta", "phone": "9810055555", "patient_id": p["id"]}
     )
-    assert r.status_code == 201, r.text
-    lead = r.json()
-    assert lead["patient_id"] == p["id"] and lead["status"] == "new"
-    assert client.post(f"/api/leads/{lead['id']}/convert", headers=admin).status_code == 409
-    bad = client.post("/api/leads", headers=admin, json={"name": "X", "patient_id": 999999})
-    assert bad.status_code == 404
+    assert r.status_code == 201 and r.json()["patient_id"] is None
+
+
+def test_registration_lookup_finds_patients_and_leads(client, admin):
+    pat = client.post(
+        "/api/patients", headers=admin, json={"name": "Kavita Nair", "phone": "98765 43210", "email": "kavita@example.com", "source": "walk_in"}
+    ).json()
+    assert pat["whatsapp"] == "98765 43210" and pat["source"] == "walk_in"
+    lead = client.post("/api/leads", headers=admin, json={"name": "Arjun Bose", "phone": "9123456780", "email": "arjun@example.com"}).json()
+
+    def lookup(**q):
+        return client.get("/api/patients/lookup", headers=admin, params=q).json()
+
+    found = lookup(phone="+91-9876543210")
+    assert [(f["kind"], f["id"], f["reason"]) for f in found] == [("patient", pat["id"], "Same phone number")]
+    assert found[0]["code"] == pat["patient_code"]
+    found = lookup(email="ARJUN@example.com")
+    assert [(f["kind"], f["id"], f["reason"]) for f in found] == [("lead", lead["id"], "Same email")]
+    # Either field may match; both kinds are returned together.
+    assert {f["kind"] for f in lookup(phone="9876543210", email="arjun@example.com")} == {"patient", "lead"}
+    assert lookup(phone="9000000001", email="nobody@example.com") == []
+    assert lookup() == []
+    # Once a lead is converted it shows up as the patient, not as a lead.
+    client.post(f"/api/leads/{lead['id']}/convert", headers=admin)
+    assert [f["kind"] for f in lookup(phone="9123456780")] == ["patient"]
+    assert client.get("/api/patients/lookup?phone=9876543210").status_code == 401
 
 
 def test_missing_columns_are_added_to_an_existing_database():

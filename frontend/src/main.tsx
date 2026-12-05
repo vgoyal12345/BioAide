@@ -5,6 +5,7 @@ import { api, getToken, MODULE_LABELS, setToken, User } from "./api";
 import { Leads, LeadDetail } from "./leads";
 import { Patients, PatientDetail } from "./patients";
 import { Users } from "./users";
+import { Register } from "./register";
 import { Audiogram, Wordmark } from "./brand";
 import { useLoad } from "./ui";
 import "./styles.css";
@@ -111,6 +112,11 @@ function Office({ user, logout }: { user: User; logout: () => void }) {
       <div className="office">
         <nav>
           <div className="brand"><Wordmark sub="Office" /></div>
+          {can("leads_patients") && (
+            <Link className="button register" to="/backoffice/register">
+              New registration
+            </Link>
+          )}
           {link("/backoffice", "Home")}
           {can("leads_patients") && link("/backoffice/leads", "Leads")}
           {can("leads_patients") && link("/backoffice/patients", "Patients")}
@@ -195,6 +201,7 @@ function App() {
         <Route index element={<Dashboard />} />
         <Route path="leads" element={guard("leads_patients", <Leads />)} />
         <Route path="leads/:id" element={guard("leads_patients", <LeadDetail />)} />
+        <Route path="register" element={guard("leads_patients", <Register />)} />
         <Route path="patients" element={guard("leads_patients", <Patients />)} />
         <Route path="patients/:id" element={guard("leads_patients", <PatientDetail />)} />
         <Route path="billing" element={guard("billing", <ComingSoon module="billing" stage={2} />)} />

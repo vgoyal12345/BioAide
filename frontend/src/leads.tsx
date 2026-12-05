@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, label, whatsappLink } from "./api";
-import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
+import { FieldDef, fmtDate, FormDialog, mirrorPhone, opts, today, useLoad } from "./ui";
 import { COUNTRIES } from "./countries";
 
 const SOURCES = ["social_media", "phone", "walk_in", "referral", "email", "website", "other"];
@@ -26,10 +26,6 @@ const leadFields = (withStatus: boolean): FieldDef[] => [
   ...(withStatus ? [{ name: "status", label: "Status", type: "select", options: opts(STATUSES) } as FieldDef] : []),
   { name: "notes", label: "Notes", type: "textarea", wide: true },
 ];
-
-// WhatsApp follows the phone number until staff type a different WhatsApp number.
-const mirrorPhone = (prev: any, next: any) =>
-  next.phone !== prev.phone && (prev.whatsapp === "" || prev.whatsapp === prev.phone) ? { ...next, whatsapp: next.phone } : next;
 
 const blankLead = {
   name: "", phone: "", whatsapp: "", email: "", age: null, sex: "", city: "", pin_code: "", country: "India",
@@ -126,7 +122,7 @@ export function Leads() {
           <div className="dialog">
             <h2>This looks like an existing patient</h2>
             <p className="muted">
-              Link the lead to the patient so their history stays in one place, or save it as a new person.
+              A lead is only for someone new. If this is the same person, open their patient record instead.
             </p>
             <table>
               <thead><tr><th>Patient</th><th>Phone</th><th>City</th><th>Why</th><th></th></tr></thead>
@@ -138,7 +134,7 @@ export function Leads() {
                     <td>{p.city}</td>
                     <td>{p.reason}</td>
                     <td className="right">
-                      <button className="small" onClick={() => create({ ...matched.values, patient_id: p.id })}>Link to this patient</button>
+                      <Link className="button small" to={`/backoffice/patients/${p.id}`}>Open patient</Link>
                     </td>
                   </tr>
                 ))}

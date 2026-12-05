@@ -86,11 +86,6 @@ class LeadIn(BaseModel):
     notes: str = ""
 
 
-class LeadCreate(LeadIn):
-    # Set when staff confirm the lead is an existing patient.
-    patient_id: int | None = None
-
-
 class PatientMatch(BaseModel):
     id: int
     patient_code: str
@@ -154,6 +149,7 @@ class PatientIn(BaseModel):
     pin_code: str = Field(default="", max_length=12)
     country: str = Field(default="India", max_length=60)
     current_device: str = ""
+    source: Source = "other"
     referred_by: str = ""
     notes: str = ""
     ci_counselling_done: bool = False
@@ -219,6 +215,7 @@ class PatientOut(ORM):
     pin_code: str
     country: str
     current_device: str
+    source: str
     referred_by: str
     notes: str
     ci_counselling_done: bool
@@ -233,6 +230,19 @@ class PatientDetail(PatientOut):
     devices: list[DeviceOut]
     visits: list[VisitOut]
     reports: list[ReportOut]
+
+
+class ExistingRecord(BaseModel):
+    """A lead or patient that already has the phone number or email being registered."""
+    kind: Literal["patient", "lead"]
+    id: int
+    code: str  # patient ID, empty for leads
+    name: str
+    phone: str
+    email: str
+    city: str
+    status: str  # lead status, empty for patients
+    reason: str
 
 
 class Page(BaseModel):

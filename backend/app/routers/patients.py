@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
@@ -69,9 +70,54 @@ def list_patients(
     return {"total": total, "items": [schemas.PatientOut.model_validate(r) for r in rows]}
 
 
+def _digits(number: str) -> str:
+    """Last 10 digits, so +91 98100 12345 and 9810012345 compare equal."""
+    return re.sub(r"\D", "", number or "")[-10:]
+
+
+@router.get("/lookup", response_model=list[schemas.ExistingRecord])
+def lookup(
+    phone: str = "",
+    whatsapp: str = "",
+    email: str = "",
+    _: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    """Patients and open leads that already have this phone number or email.
+    Used by New registration, both for the search boxes and as a check before saving."""
+    numbers = {n for n in (_digits(phone), _digits(whatsapp)) if len(n) >= 7}
+    email = email.strip().lower()
+    if not numbers and not email:
+        return []
+
+    def reason(row) -> str:
+        if numbers & {_digits(row.phone), _digits(row.whatsapp)}:
+            return "Same phone number"
+        if email and email == (row.email or "").strip().lower():
+            return "Same email"
+        return ""
+
+    found: list[schemas.ExistingRecord] = []
+    for p in db.execute(
+        select(Patient.id, Patient.patient_code, Patient.name, Patient.phone, Patient.whatsapp, Patient.email, Patient.city)
+    ):
+        if why := reason(p):
+            found.append(schemas.ExistingRecord(kind="patient", id=p.id, code=p.patient_code, name=p.name, phone=p.phone, email=p.email, city=p.city, status="", reason=why))
+    # Converted leads are already patients, so only leads still open or closed are listed.
+    for l in db.execute(
+        select(Lead.id, Lead.name, Lead.phone, Lead.whatsapp, Lead.email, Lead.city, Lead.status).where(Lead.status != "converted")
+    ):
+        if why := reason(l):
+            found.append(schemas.ExistingRecord(kind="lead", id=l.id, code="", name=l.name, phone=l.phone, email=l.email, city=l.city, status=l.status, reason=why))
+    return found[:20]
+
+
 @router.post("", response_model=schemas.PatientDetail, status_code=201)
 def create_patient(body: schemas.PatientIn, _: User = Depends(access), db: Session = Depends(get_db)):
-    patient = Patient(patient_code=next_patient_code(db), **body.model_dump())
+    data = body.model_dump()
+    if not data["whatsapp"]:
+        data["whatsapp"] = data["phone"]  # WhatsApp is the phone number unless told otherwise
+    patient = Patient(patient_code=next_patient_code(db), **data)
     db.add(patient)
     db.commit()
     return patient

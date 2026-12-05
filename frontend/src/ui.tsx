@@ -127,6 +127,10 @@ export function FormDialog(props: {
   );
 }
 
+// WhatsApp follows the phone number until staff type a different WhatsApp number.
+export const mirrorPhone = (prev: any, next: any) =>
+  next.phone !== prev.phone && (prev.whatsapp === "" || prev.whatsapp === prev.phone) ? { ...next, whatsapp: next.phone } : next;
+
 export const opts = (values: string[], labels?: Record<string, string>) =>
   values.map((v) => ({
     value: v,
