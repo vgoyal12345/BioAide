@@ -32,13 +32,27 @@ of a large AWS bill. CPU bursting is set to "standard", so the server can never 
 
 ## Important limits of this setup
 
-- **No encryption in transit yet.** Without a domain name the site runs on plain `http://`, so
-  passwords and patient data travel unencrypted. Use it for testing with made-up data only.
-  Real patient data should wait until a domain is added and `https://` is switched on.
+- **No encryption until a domain is set.** Without a domain the site runs on plain `http://`, so
+  passwords and patient data travel unencrypted. Add a domain (next section) before entering
+  anything real.
 - **One server.** If it fails, the system is down until it is restarted or rebuilt, and data since
   the last nightly backup can be lost.
 - **Admin password in server settings.** The first admin password is passed to the server at
   creation and can be read by anyone with access to this AWS account. Change it after first login.
+
+## Put it on a domain with https
+
+1. At your domain provider, add an **A record** for the domain (for example `uat.yourclinic.in`)
+   pointing to the server's IP address. The address is on the stack's **Outputs** tab.
+2. In Session Manager on the server:
+
+```bash
+sudo sh -c 'cd /opt/bioaide && git pull && ./deploy/set-domain.sh uat.yourclinic.in'
+```
+
+The site then runs on `https://` with a free certificate that renews itself. The data is not
+touched. Keep **AllowedCidr** at `0.0.0.0/0`: the certificate authority must be able to reach the
+server to confirm the domain.
 
 ## Day-to-day
 

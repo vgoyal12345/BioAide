@@ -11,6 +11,8 @@ Metadata:
         Parameters: [AdminEmail, AdminPassword, AdminName]
       - Label: { default: "Code" }
         Parameters: [RepoUrl, GitHubToken]
+      - Label: { default: "Web address" }
+        Parameters: [DomainName]
       - Label: { default: "Server" }
         Parameters: [InstanceType, DiskSizeGb, AllowedCidr, LatestAmi]
 
@@ -41,6 +43,12 @@ Parameters:
     Default: ""
     AllowedPattern: "^[A-Za-z0-9_]*$"
     Description: Leave empty if the repository is public. For a private repository, a read-only GitHub access token.
+  DomainName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\\.[a-z]{2,}$"
+    ConstraintDescription: A domain such as uat.yourclinic.in, in lower case, without http:// or a trailing slash. Leave empty for none.
+    Description: Domain for a secure https address, for example uat.yourclinic.in. Leave empty to start on plain http and add it later with deploy/set-domain.sh.
   InstanceType:
     Type: String
     Default: t4g.micro
@@ -63,6 +71,7 @@ Parameters:
 
 Conditions:
   HasToken: !Not [!Equals [!Ref GitHubToken, ""]]
+  HasDomain: !Not [!Equals [!Ref DomainName, ""]]
 
 Resources:
   FilesBucket:
@@ -182,6 +191,8 @@ Resources:
             DB_PASSWORD=$(openssl rand -hex 24)
             SECRET_KEY=$(openssl rand -hex 48)
             cat > .env <<EOF
+            COMPOSE_FILE=docker-compose.aws.yml
+            SITE_ADDRESS=${SiteAddress}
             DB_PASSWORD=$DB_PASSWORD
             SECRET_KEY=$SECRET_KEY
             ADMIN_EMAIL=${AdminEmail}
@@ -189,12 +200,11 @@ Resources:
             ADMIN_NAME=${AdminName}
             S3_BUCKET=${FilesBucket}
             AWS_REGION=${AWS::Region}
-            WEB_PORT=80
             EOF
             sed -i 's/^ *//' .env
             set -x
 
-            chmod 755 deploy/backup.sh deploy/update.sh
+            chmod 755 deploy/backup.sh deploy/update.sh deploy/set-domain.sh
             # Nightly database backup to S3 at 02:00 India time (20:30 UTC).
             echo "30 20 * * * root /opt/bioaide/deploy/backup.sh >> /var/log/bioaide-backup.log 2>&1" > /etc/cron.d/bioaide-backup
             chmod 644 /etc/cron.d/bioaide-backup
@@ -202,6 +212,7 @@ Resources:
             docker compose up -d --build
             echo "BioAide setup finished"
           - RepoAuth: !If [HasToken, !Sub "x-access-token:${GitHubToken}@", ""]
+            SiteAddress: !If [HasDomain, !Ref DomainName, ":80"]
 
   ServerAddress:
     Type: AWS::EC2::EIP
@@ -211,8 +222,11 @@ Resources:
 
 Outputs:
   WebsiteAddress:
-    Description: Open this in a browser about 10 minutes after the stack finishes. Not encrypted until a domain is added.
-    Value: !Sub http://${ServerAddress.PublicIp}
+    Description: Open this about 10 minutes after the stack finishes. With a domain, it works once the domain points at ServerIpAddress.
+    Value: !If [HasDomain, !Sub "https://${DomainName}", !Sub "http://${ServerAddress.PublicIp}"]
+  ServerIpAddress:
+    Description: Point the domain's A record at this address.
+    Value: !GetAtt ServerAddress.PublicIp
   FilesBucketName:
     Description: Holds uploaded reports and nightly database backups. Kept if the stack is deleted.
     Value: !Ref FilesBucket

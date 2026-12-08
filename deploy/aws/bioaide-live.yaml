@@ -277,7 +277,7 @@ Resources:
             sed -i 's/^ *//' .env
             set -x
 
-            chmod 755 deploy/backup.sh deploy/update.sh
+            chmod 755 deploy/backup.sh deploy/update.sh deploy/set-domain.sh
             # Nightly database backup to S3 at 02:00 India time (20:30 UTC).
             echo "30 20 * * * root /opt/bioaide/deploy/backup.sh >> /var/log/bioaide-backup.log 2>&1" > /etc/cron.d/bioaide-backup
             chmod 644 /etc/cron.d/bioaide-backup
