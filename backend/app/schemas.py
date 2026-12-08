@@ -198,6 +198,16 @@ class TrialIn(BaseModel):
         return self
 
 
+class FineTuningIn(BaseModel):
+    session_date: date
+    comment: str = ""
+
+
+class FineTuningOut(ORM, FineTuningIn):
+    id: int
+    done_by: str
+
+
 class TrialOut(ORM):
     id: int
     patient_id: int
@@ -212,6 +222,7 @@ class TrialOut(ORM):
     end_date: date | None
     result: str
     notes: str
+    fine_tunings: list[FineTuningOut] = []
 
 
 class TrialRow(TrialOut):

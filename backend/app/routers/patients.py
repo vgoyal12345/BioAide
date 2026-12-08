@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import audit, schemas, storage
 from ..config import settings
 from ..db import get_db
-from ..models import ChangeLog, Lead, Patient, now, PatientDevice, Report, Trial, User, Visit
+from ..models import ChangeLog, FineTuning, Lead, Patient, now, PatientDevice, Report, Trial, User, Visit
 from ..security import require_main_admin, require_module
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
@@ -250,6 +250,46 @@ def update_trial(
     if changes:
         audit.record(db, patient_id, user, "changed", "Trial", _device_name(trial), changes)
     db.commit()
+    return trial
+
+
+# ---- fine-tuning sessions within a trial ----
+@router.post("/{patient_id}/trials/{trial_id}/fine-tunings", response_model=schemas.TrialOut, status_code=201)
+def add_fine_tuning(
+    patient_id: int,
+    trial_id: int,
+    body: schemas.FineTuningIn,
+    user: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    trial = get_child(Trial, trial_id, patient_id, db)
+    trial.fine_tunings.append(FineTuning(done_by=user.name, **body.model_dump()))
+    audit.record(db, patient_id, user, "added", "Fine tuning", _device_name(trial), audit.filled(body.model_dump()))
+    db.commit()
+    db.refresh(trial)
+    return trial
+
+
+@router.put("/{patient_id}/trials/{trial_id}/fine-tunings/{session_id}", response_model=schemas.TrialOut)
+def update_fine_tuning(
+    patient_id: int,
+    trial_id: int,
+    session_id: int,
+    body: schemas.FineTuningIn,
+    user: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    trial = get_child(Trial, trial_id, patient_id, db)
+    session = db.get(FineTuning, session_id)
+    if session is None or session.trial_id != trial.id:
+        raise HTTPException(404, "Record not found")
+    changes = audit.differences(session, body.model_dump())
+    for key, value in body.model_dump().items():
+        setattr(session, key, value)
+    if changes:
+        audit.record(db, patient_id, user, "changed", "Fine tuning", _device_name(trial), changes)
+    db.commit()
+    db.refresh(trial)
     return trial
 
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, downloadFile, label, whatsappLink } from "./api";
 import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
@@ -61,6 +61,11 @@ const trialFields: FieldDef[] = [
   { name: "notes", label: "Notes", type: "textarea", wide: true },
 ];
 
+const tuningFields: FieldDef[] = [
+  { name: "session_date", label: "Date the patient came", type: "date", required: true },
+  { name: "comment", label: "Comment", type: "textarea", wide: true },
+];
+
 const visitFields: FieldDef[] = [
   { name: "visit_date", label: "Visit date", type: "date", required: true },
   { name: "purpose", label: "Purpose (test, fitting, service…)" },
@@ -118,7 +123,7 @@ export const trialDevice = (t: any) => (
   </>
 );
 
-type Dialog = null | { kind: "patient" | "implant" | "device" | "trial" | "visit" | "report" | "history"; row?: any };
+type Dialog = null | { kind: "patient" | "implant" | "device" | "trial" | "tuning" | "visit" | "report" | "history"; row?: any };
 
 export function PatientDetail() {
   const { id } = useParams();
@@ -223,15 +228,40 @@ export function PatientDetail() {
         <thead><tr><th>Device on trial</th><th>Serial number</th><th>Started</th><th>Finished</th><th>Result</th><th>Notes</th><th></th></tr></thead>
         <tbody>
           {p.trials.map((t: any) => (
-            <tr key={t.id}>
-              <td>{trialDevice(t)}</td>
-              <td>{t.serial_number || "—"}</td>
-              <td>{fmtDate(t.start_date)}</td>
-              <td className={!t.result && t.end_date && t.end_date < today() ? "overdue" : ""}>{fmtDate(t.end_date)}</td>
-              <td><span className={`tag trial-${t.result || "active"}`}>{t.result ? label(t.result) : "On trial"}</span></td>
-              <td>{t.notes}</td>
-              <td className="right"><button className="secondary small" onClick={() => setDialog({ kind: "trial", row: t })}>{t.result ? "Edit" : "Record result"}</button></td>
-            </tr>
+            <Fragment key={t.id}>
+              <tr className="has-sub">
+                <td>{trialDevice(t)}</td>
+                <td>{t.serial_number || "—"}</td>
+                <td>{fmtDate(t.start_date)}</td>
+                <td className={!t.result && t.end_date && t.end_date < today() ? "overdue" : ""}>{fmtDate(t.end_date)}</td>
+                <td><span className={`tag trial-${t.result || "active"}`}>{t.result ? label(t.result) : "On trial"}</span></td>
+                <td>{t.notes}</td>
+                <td className="right"><button className="secondary small" onClick={() => setDialog({ kind: "trial", row: t })}>{t.result ? "Edit" : "Record result"}</button></td>
+              </tr>
+              <tr className="sub">
+                <td colSpan={7}>
+                  <div className="tunings">
+                    <div className="tunings-head">
+                      <b>Fine tuning</b>
+                      <span className="muted">{t.fine_tunings.length === 0 ? "No sessions yet" : `${t.fine_tunings.length} ${t.fine_tunings.length === 1 ? "session" : "sessions"}`}</span>
+                      <button className="secondary small" onClick={() => setDialog({ kind: "tuning", row: { trial: t } })}>Add fine tuning</button>
+                    </div>
+                    {t.fine_tunings.length > 0 && (
+                      <ol>
+                        {t.fine_tunings.map((f: any) => (
+                          <li key={f.id}>
+                            <span className="when">{fmtDate(f.session_date)}</span>
+                            <span className="what">{f.comment || <span className="muted">No comment</span>}</span>
+                            <span className="muted">{f.done_by}</span>
+                            <button className="link" onClick={() => setDialog({ kind: "tuning", row: { trial: t, session: f } })}>Edit</button>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            </Fragment>
           ))}
           {p.trials.length === 0 && <tr><td colSpan={7}>No trials recorded.</td></tr>}
         </tbody>
@@ -318,6 +348,18 @@ export function PatientDetail() {
       {dialog?.kind === "trial" && (
         <FormDialog title={dialog.row ? "Trial" : "Add trial"} defs={trialFields} initial={dialog.row || { device_type: "hearing_aid", model: "", product_code: "", bar_code: "", serial_number: "", ear: "", device: "", start_date: today(), end_date: null, result: "", notes: "" }} onClose={close}
           onSave={(v) => (dialog.row ? api(`${base}/trials/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/trials`, { body: v })).then(reload)} />
+      )}
+      {dialog?.kind === "tuning" && (
+        <FormDialog
+          title={dialog.row.session ? "Fine-tuning session" : "Add fine tuning"}
+          defs={tuningFields}
+          initial={dialog.row.session || { session_date: today(), comment: "" }}
+          onClose={close}
+          onSave={(v) => {
+            const path = `${base}/trials/${dialog.row.trial.id}/fine-tunings`;
+            return (dialog.row.session ? api(`${path}/${dialog.row.session.id}`, { method: "PUT", body: v }) : api(path, { body: v })).then(reload);
+          }}
+        />
       )}
       {dialog?.kind === "visit" && (
         <FormDialog title={dialog.row ? "Edit visit" : "Add visit"} defs={visitFields} initial={dialog.row || { visit_date: today(), purpose: "", notes: "" }} onClose={close}

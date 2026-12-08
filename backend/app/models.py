@@ -152,6 +152,22 @@ class Trial(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     patient: Mapped["Patient"] = relationship(back_populates="trials")
+    fine_tunings: Mapped[list["FineTuning"]] = relationship(
+        back_populates="trial", cascade="all, delete-orphan", order_by="FineTuning.session_date, FineTuning.id"
+    )
+
+
+class FineTuning(Base):
+    """One fine-tuning session during a trial. A trial usually has three or four."""
+
+    __tablename__ = "fine_tunings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trial_id: Mapped[int] = mapped_column(ForeignKey("trials.id"), index=True)
+    session_date: Mapped[date] = mapped_column(Date)
+    comment: Mapped[str] = mapped_column(Text, default="")
+    done_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    trial: Mapped["Trial"] = relationship(back_populates="fine_tunings")
 
 
 class ChangeLog(Base):

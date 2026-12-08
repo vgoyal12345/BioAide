@@ -425,6 +425,44 @@ def test_deleted_patient_stays_in_database_but_is_hidden_everywhere(client, admi
     assert fresh["id"] > pid
 
 
+def test_fine_tuning_sessions_belong_to_a_trial(client, admin):
+    pid = client.post("/api/patients", headers=admin, json={"name": "Tuning Patient", "phone": "9777700001"}).json()["id"]
+    other = client.post("/api/patients", headers=admin, json={"name": "Other Patient", "phone": "9777700002"}).json()["id"]
+    base = f"/api/patients/{pid}/trials"
+    t1 = client.post(base, headers=admin, json={"model": "Model A", "start_date": "2026-12-01"}).json()
+    t2 = client.post(base, headers=admin, json={"model": "Model B", "start_date": "2026-12-05"}).json()
+    assert t1["fine_tunings"] == []
+
+    # Sessions are listed in date order, whatever order they are entered in.
+    client.post(f"{base}/{t1['id']}/fine-tunings", headers=admin, json={"session_date": "2026-12-10", "comment": "Reduced high-frequency gain"})
+    r = client.post(f"{base}/{t1['id']}/fine-tunings", headers=admin, json={"session_date": "2026-12-04", "comment": "First adjustment"})
+    assert r.status_code == 201, r.text
+    sessions = r.json()["fine_tunings"]
+    assert [s["session_date"] for s in sessions] == ["2026-12-04", "2026-12-10"]
+    assert sessions[0]["done_by"] == "Main Administrator"
+    client.post(f"{base}/{t1['id']}/fine-tunings", headers=admin, json={"session_date": "2026-12-15"})  # comment is optional
+
+    # They belong to that trial only.
+    detail = client.get(f"/api/patients/{pid}", headers=admin).json()
+    by_id = {t["id"]: t for t in detail["trials"]}
+    assert len(by_id[t1["id"]]["fine_tunings"]) == 3 and by_id[t2["id"]]["fine_tunings"] == []
+    row = [t for t in client.get("/api/trials?status=active", headers=admin).json() if t["id"] == t1["id"]][0]
+    assert len(row["fine_tunings"]) == 3
+
+    # Editing, and refusing a session reached through the wrong trial or patient.
+    sid = sessions[0]["id"]
+    r = client.put(f"{base}/{t1['id']}/fine-tunings/{sid}", headers=admin, json={"session_date": "2026-12-04", "comment": "First adjustment, both programs"})
+    assert r.status_code == 200 and r.json()["fine_tunings"][0]["comment"] == "First adjustment, both programs"
+    assert client.put(f"{base}/{t2['id']}/fine-tunings/{sid}", headers=admin, json={"session_date": "2026-12-04"}).status_code == 404
+    assert client.post(f"/api/patients/{other}/trials/{t1['id']}/fine-tunings", headers=admin, json={"session_date": "2026-12-04"}).status_code == 404
+    assert client.post(f"{base}/{t1['id']}/fine-tunings", headers=admin, json={"comment": "no date"}).status_code == 422
+
+    # Each session shows in the patient's change history.
+    h = [e for e in client.get(f"/api/patients/{pid}/history", headers=admin).json() if e["section"] == "Fine tuning"]
+    assert [e["action"] for e in h] == ["added", "added", "added", "changed"]
+    assert {"field": "Comment", "old": "First adjustment", "new": "First adjustment, both programs"} in h[-1]["changes"]
+
+
 def test_missing_columns_are_added_to_an_existing_database():
     import sqlalchemy as sa
 
