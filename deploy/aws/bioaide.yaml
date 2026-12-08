@@ -148,6 +148,8 @@ Resources:
           - |
             #!/bin/bash
             # First-boot setup. Progress is written to /var/log/bioaide-setup.log
+            touch /var/log/bioaide-setup.log
+            chmod 600 /var/log/bioaide-setup.log
             exec > /var/log/bioaide-setup.log 2>&1
             set -eux
 
@@ -176,6 +178,7 @@ Resources:
             # so the app inside Docker can read its own code.
             touch .env
             chmod 600 .env
+            set +x   # do not write passwords and keys into the setup log
             DB_PASSWORD=$(openssl rand -hex 24)
             SECRET_KEY=$(openssl rand -hex 48)
             cat > .env <<EOF
@@ -189,6 +192,7 @@ Resources:
             WEB_PORT=80
             EOF
             sed -i 's/^ *//' .env
+            set -x
 
             chmod 755 deploy/backup.sh deploy/update.sh
             # Nightly database backup to S3 at 02:00 India time (20:30 UTC).

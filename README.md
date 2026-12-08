@@ -27,7 +27,8 @@ inventory, reminders, reports, and a consumer website with patient spare-part or
 | 4 | Consumer website and patient spare-part ordering (Razorpay) | Planned |
 | 5 | Excel import | Planned |
 
-AWS deployment is ready now: see [deploy/aws/README.md](deploy/aws/README.md).
+AWS deployment: [deploy/aws/LIVE.md](deploy/aws/LIVE.md) for live clinic use (database on Amazon RDS, https),
+or [deploy/aws/README.md](deploy/aws/README.md) for the low-cost test setup.
 
 ## Run it on your own machine
 

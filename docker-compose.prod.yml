@@ -1,0 +1,42 @@
+# Production on AWS: the database is Amazon RDS, so no database container runs here.
+# Selected on the server by COMPOSE_FILE=docker-compose.prod.yml in .env, so the usual
+# "docker compose ..." commands work unchanged. For local testing use docker-compose.yml.
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${DB_USER:?set DB_USER in .env}:${DB_PASSWORD:?set DB_PASSWORD in .env}@${DB_HOST:?set DB_HOST in .env}:5432/${DB_NAME:?set DB_NAME in .env}?sslmode=require
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?set ADMIN_EMAIL in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      ADMIN_NAME: ${ADMIN_NAME:-Main Administrator}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET in .env}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  # Front door. With a domain in SITE_ADDRESS it obtains and renews a free certificate and
+  # serves https; with SITE_ADDRESS=:80 it serves plain http (testing only).
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+
+volumes:
+  caddy_data:
+  caddy_config:
