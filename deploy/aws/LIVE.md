@@ -77,20 +77,33 @@ and it reconnects.
   the RDS console, and even then a final snapshot is kept.
 - The S3 bucket and the database password are kept if the stack is deleted.
 
-## Moving data from the test server
+## Moving everything from another server or AWS account
 
-Only needed if the test server holds records you want to keep. On the **test** server:
+The export holds the whole database (patients, leads, trials, visits, change history, users and
+their passwords) and every uploaded report file.
 
-```bash
-sudo /opt/bioaide/deploy/backup.sh
-```
-
-Copy the newest file from the test bucket's `backups/` folder to the live server as
-`/tmp/import.sql.gz`, then on the **live** server, before anyone has entered data:
+**On the old server** (Session Manager):
 
 ```bash
-sudo sh -c 'cd /opt/bioaide && set -a && . ./.env && set +a && docker compose stop backend && gunzip -c /tmp/import.sql.gz | docker run --rm -i -e PGPASSWORD="$DB_PASSWORD" -e PGSSLMODE=require postgres:16-alpine psql -v ON_ERROR_STOP=1 -h "$DB_HOST" -U "$DB_USER" -d "$DB_NAME" && docker compose start backend'
+sudo sh -c 'cd /opt/bioaide && git pull && ./deploy/export-data.sh'
 ```
 
-Report files uploaded on the test server are not moved by this; they would need copying between
-the two buckets.
+It prints what the export contains and a download link valid for a few hours. Open the link in
+your browser to keep a copy on your own computer. The file also stays in the old account's S3
+bucket under `exports/`. Nothing on the old server is changed.
+
+**On the new server**, after its stack has finished and the site opens:
+
+```bash
+sudo /opt/bioaide/deploy/import-data.sh 'PASTE-THE-LINK-HERE' --replace-all-data
+```
+
+Keep the single quotes around the link. The import first saves a copy of whatever the new server
+holds, then replaces its database with the export, copies the report files into the new bucket,
+and prints the record counts next to the export's so you can see they match.
+
+After the import, log in with the email and password from the **old** server: user accounts move
+with the data, and the admin login typed into the new stack's form no longer applies.
+
+Stop staff from entering data on the old server between the export and the switch, or those
+entries will be left behind.
