@@ -10,7 +10,7 @@ from .config import settings
 from .db import Base, SessionLocal, engine, get_db
 from . import schemas
 from .models import Lead, Patient, PatientDevice, Trial, User
-from .routers import auth, leads, patients
+from .routers import auth, importer, leads, patients
 from .security import current_user, hash_password, require_module
 
 
@@ -80,6 +80,7 @@ app.add_middleware(
 )
 app.include_router(auth.router)
 app.include_router(leads.router)
+app.include_router(importer.router)
 app.include_router(patients.router)
 
 

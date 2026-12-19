@@ -463,6 +463,78 @@ def test_fine_tuning_sessions_belong_to_a_trial(client, admin):
     assert {"field": "Comment", "old": "First adjustment", "new": "First adjustment, both programs"} in h[-1]["changes"]
 
 
+def test_import_patients_from_excel_and_csv(client, admin):
+    import io
+
+    from openpyxl import Workbook, load_workbook
+
+    # The template opens and carries the headings the importer reads.
+    t = client.get("/api/patients/import/template", headers=admin)
+    assert t.status_code == 200
+    headings = [c.value for c in load_workbook(io.BytesIO(t.content)).active[1]]
+    assert headings[0] == "Name" and "Device serial number" in headings and "Phone" in headings
+
+    client.post("/api/patients", headers=admin, json={"name": "Already Here", "phone": "9888800001", "email": "here@example.com"})
+
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["Name", "Mobile No", "Gender", "Age", "DOB", "Email", "City", "Device type", "Device model", "Device serial number", "Ear", "Date fitted", "Next service date", "Unknown column"])
+    from datetime import datetime as dt
+    sheet.append(["Import One", 9888800010.0, "F", 61, dt(1965, 3, 15), "one@example.com", "Delhi", "Hearing aid", "Model X", "IMP-SN-1", "R", "10/06/2025", "10-12-2026", "ignored"])
+    sheet.append(["Import Two", "98888 00011", "male", "", "", "", "Noida", "", "", "", "", "", "", ""])
+    sheet.append([None] * 14)  # blank rows are skipped
+    sheet.append(["Dup Of Existing", "+91 9888800001", "", "", "", "", "", "", "", "", "", "", "", ""])
+    sheet.append(["Dup By Email", "9888800012", "", "", "", "HERE@example.com", "", "", "", "", "", "", "", ""])
+    sheet.append(["Dup In File", "9888800010", "", "", "", "", "", "", "", "", "", "", "", ""])
+    sheet.append(["", "9888800013", "", "", "", "", "", "", "", "", "", "", "", ""])
+    sheet.append(["Bad Values", "9888800014", "X", "abc", "31/02/2020", "not-an-email", "", "", "", "", "", "", "", ""])
+    sheet.append(["Device Without Type", "9888800015", "", "", "", "", "", "", "Model Z", "SN-Z", "", "", "", ""])
+    out = io.BytesIO()
+    book.save(out)
+    upload = lambda: {"file": ("patients.xlsx", out.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}  # noqa: E731
+
+    before = client.get("/api/patients", headers=admin).json()["total"]
+    check = client.post("/api/patients/import", headers=admin, files=upload()).json()
+    assert (check["saved"], check["total"], check["ready"], check["duplicates"], check["errors"]) == (False, 8, 2, 3, 3)
+    assert client.get("/api/patients", headers=admin).json()["total"] == before  # checking saves nothing
+    by_name = {r["name"]: r for r in check["rows"]}
+    assert "patient BA-" in by_name["Dup Of Existing"]["detail"] and "patient BA-" in by_name["Dup By Email"]["detail"]
+    assert "row 2 of this file" in by_name["Dup In File"]["detail"]
+    assert by_name[""]["detail"] == "Name is missing" and by_name[""]["row"] == 8
+    for expected in ("Sex", "Age", "Date of birth", "Email"):
+        assert expected in by_name["Bad Values"]["detail"]
+    assert "Device type" in by_name["Device Without Type"]["detail"]
+
+    done = client.post("/api/patients/import?save=true", headers=admin, files=upload()).json()
+    assert (done["saved"], done["imported"], done["duplicates"], done["errors"]) == (True, 2, 3, 3)
+    assert client.get("/api/patients", headers=admin).json()["total"] == before + 2
+    one = client.get("/api/patients?q=IMP-SN-1", headers=admin).json()["items"][0]
+    detail = client.get(f"/api/patients/{one['id']}", headers=admin).json()
+    assert (detail["name"], detail["phone"], detail["whatsapp"], detail["sex"], detail["age"]) == ("Import One", "9888800010", "9888800010", "female", 61)
+    assert detail["date_of_birth"] == "1965-03-15" and detail["country"] == "India" and detail["patient_code"].startswith("BA-")
+    device = detail["devices"][0]
+    assert (device["device_type"], device["ear"], device["fitted_on"], device["next_service_on"]) == ("hearing_aid", "right", "2025-06-10", "2026-12-10")
+    history = client.get(f"/api/patients/{one['id']}/history", headers=admin).json()
+    assert [h["item"] for h in history] == ["Imported from a file", "Imported from a file"]
+
+    # Importing the same file again adds nobody: everyone is now a duplicate.
+    again = client.post("/api/patients/import?save=true", headers=admin, files=upload()).json()
+    assert again["imported"] == 0 and again["duplicates"] == 5
+
+    # CSV works too; other file types and files without a Name column are refused.
+    csv_file = {"file": ("p.csv", "Name,Phone,City\nCsv Person,9888800020,Pune\n".encode(), "text/csv")}
+    assert client.post("/api/patients/import?save=true", headers=admin, files=csv_file).json()["imported"] == 1
+    assert client.post("/api/patients/import", headers=admin, files={"file": ("p.pdf", b"%PDF", "application/pdf")}).status_code == 400
+    assert client.post("/api/patients/import", headers=admin, files={"file": ("p.csv", b"Phone,City\n1,2\n", "text/csv")}).status_code == 400
+    assert client.post("/api/patients/import", headers=admin, files={"file": ("p.xlsx", b"not a workbook", "application/octet-stream")}).status_code == 400
+
+    # Main administrator only.
+    client.post("/api/users", headers=admin, json={"name": "Importer Staff", "email": "imp@clinic.example.com", "password": "imp-pass-12", "modules": ["leads_patients"]})
+    staff = login(client, "imp@clinic.example.com", "imp-pass-12")
+    assert client.post("/api/patients/import", headers=staff, files=upload()).status_code == 403
+    assert client.get("/api/patients/import/template", headers=staff).status_code == 403
+
+
 def test_missing_columns_are_added_to_an_existing_database():
     import sqlalchemy as sa
 

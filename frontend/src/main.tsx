@@ -7,6 +7,7 @@ import { Patients, PatientDetail } from "./patients";
 import { Users } from "./users";
 import { Register } from "./register";
 import { Trials } from "./trials";
+import { ImportPatients } from "./importer";
 import { AuthContext, useAuth } from "./auth";
 import { Audiogram, Wordmark } from "./brand";
 import { useLoad } from "./ui";
@@ -213,6 +214,7 @@ function App() {
         <Route path="trials/abandoned" element={guard("leads_patients", <Trials status="abandoned" />)} />
         <Route path="register" element={guard("leads_patients", <Register />)} />
         <Route path="patients" element={guard("leads_patients", <Patients />)} />
+        <Route path="patients/import" element={user?.is_main_admin ? <ImportPatients /> : <Navigate to="/backoffice/patients" replace />} />
         <Route path="patients/:id" element={guard("leads_patients", <PatientDetail />)} />
         <Route path="billing" element={guard("billing", <ComingSoon module="billing" stage={2} />)} />
         <Route path="inventory" element={guard("inventory", <ComingSoon module="inventory" stage={2} />)} />

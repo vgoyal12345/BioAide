@@ -83,13 +83,17 @@ const blankDevice = {
 };
 
 export function Patients() {
+  const { user } = useAuth();
   const [q, setQ] = useState("");
   const { data, error } = useLoad(() => api(`/patients?q=${encodeURIComponent(q)}&limit=200`), [q]);
   return (
     <>
       <div className="bar">
         <h1>Patients</h1>
-        <Link className="button" to="/backoffice/register">New registration</Link>
+        <div>
+          {user.is_main_admin && <><Link className="button secondary" to="/backoffice/patients/import">Import from Excel</Link>{" "}</>}
+          <Link className="button" to="/backoffice/register">New registration</Link>
+        </div>
       </div>
       <div className="filters">
         <input placeholder="Search name, phone, patient ID or device serial number" value={q} onChange={(e) => setQ(e.target.value)} />

@@ -208,6 +208,10 @@ tbody tr.sub:hover td { background: transparent; }
 a.button.small { padding: 0.18rem 0.7rem; font-size: 0.84rem; }
 @media (max-width: 820px) { .searchrow { grid-template-columns: 1fr; } }
 
+.panel h3 { font-size: 1rem; margin-top: 0.5rem; }
+.tiles.compact { margin-top: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tiles.compact .tile b { font-size: 2rem; }
+
 /* Home screen counts: the two "due" counts turn red when something is waiting. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; margin-top: 1.5rem; }
 .tile { background: var(--card); border-radius: 14px; padding: 1.2rem 1.3rem; text-decoration: none; color: var(--text); display: grid; gap: 0.1rem; box-shadow: 0 0 0 1px var(--line); border-top: 4px solid var(--left); }
