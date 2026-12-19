@@ -23,6 +23,12 @@ including its own PostgreSQL, from `docker-compose.yml`.
    plain `http://`. You need to be able to add a DNS record for the domain.
 2. **Choose the main administrator's email and a first password.**
 
+3. **Check the AWS account's plan.** A new AWS account starts on the Free plan, which limits RDS
+   (for example, automatic backups of one day only) and is meant for trying AWS out for a limited
+   period. For a clinic's live system, upgrade the account to the Paid plan first, under
+   **Billing and Cost Management**. If you stay on the Free plan for now, set
+   **DatabaseBackupDays** to `1` when creating the stack.
+
 ## Create it
 
 1. AWS console → region **Asia Pacific (Mumbai)** → **CloudFormation** → **Create stack** →

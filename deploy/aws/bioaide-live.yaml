@@ -15,7 +15,7 @@ Metadata:
       - Label: { default: "Web address" }
         Parameters: [DomainName]
       - Label: { default: "Server" }
-        Parameters: [InstanceType, DiskSizeGb, AllowedCidr, LatestAmi, DatabaseVersion]
+        Parameters: [InstanceType, DiskSizeGb, AllowedCidr, LatestAmi, DatabaseVersion, DatabaseBackupDays]
 
 Parameters:
   AdminEmail:
@@ -55,6 +55,12 @@ Parameters:
     Default: "16.15"
     AllowedPattern: "^16\\.[0-9]+$"
     Description: PostgreSQL 16 version for the database. Leave as is. If creation fails saying this version is not available, enter the newest 16.x that the RDS console offers.
+  DatabaseBackupDays:
+    Type: Number
+    Default: 7
+    MinValue: 1
+    MaxValue: 35
+    Description: How many days of automatic database backups RDS keeps. 7 is recommended. An AWS account on the Free plan only accepts 1; upgrade the account to the Paid plan to use more.
   InstanceType:
     Type: String
     Default: t4g.micro
@@ -185,7 +191,7 @@ Resources:
       MasterUsername: bioaide
       MasterUserPassword: !Sub "{{resolve:secretsmanager:${DbSecret}:SecretString:password}}"
       VPCSecurityGroups: [!GetAtt DbSecurityGroup.GroupId]
-      BackupRetentionPeriod: 7
+      BackupRetentionPeriod: !Ref DatabaseBackupDays
       PreferredBackupWindow: "19:30-20:00"            # 01:00 India time
       PreferredMaintenanceWindow: "sun:20:30-sun:21:00"  # Monday 02:00 India time
       AutoMinorVersionUpgrade: true
