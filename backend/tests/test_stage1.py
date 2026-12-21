@@ -535,6 +535,79 @@ def test_import_patients_from_excel_and_csv(client, admin):
     assert client.get("/api/patients/import/template", headers=staff).status_code == 403
 
 
+def test_export_everything(client, admin):
+    import io
+    import zipfile
+
+    from openpyxl import load_workbook
+
+    # A patient with one of everything, a formula-looking note, and a deleted patient.
+    lead = client.post("/api/leads", headers=admin, json={"name": "Export Lead", "phone": "9222200001", "interest": "ci_accessories"}).json()
+    client.post(f"/api/leads/{lead['id']}/follow-ups", headers=admin, json={"method": "call", "note": "Export follow-up"})
+    pid = client.post(f"/api/leads/{lead['id']}/convert", headers=admin).json()["id"]
+    base = f"/api/patients/{pid}"
+    full = client.get(base, headers=admin).json()
+    editable = {k: full[k] for k in full if k not in ("id", "patient_code", "created_at", "devices", "trials", "visits", "reports")}
+    client.put(base, headers=admin, json={**editable, "notes": "=HYPERLINK(\"http://x\",\"click\")", "date_of_birth": "1970-05-06", "address": "1 Export Road"})
+    client.post(f"{base}/devices", headers=admin, json={"device_type": "hearing_aid", "model": "Exp Model", "serial_number": "EXP-SN-1", "ear": "left", "fitted_on": "2026-01-02"})
+    t = client.post(f"{base}/trials", headers=admin, json={"model": "Exp Trial", "start_date": "2026-12-01", "bar_code": "EXP-BAR"}).json()
+    client.post(f"{base}/trials/{t['id']}/fine-tunings", headers=admin, json={"session_date": "2026-12-05", "comment": "Export tuning"})
+    client.post(f"{base}/visits", headers=admin, json={"visit_date": "2026-12-06", "purpose": "Export visit"})
+    client.post(f"{base}/reports", headers=admin, data={"title": "Export report"}, files={"file": ("exp report.pdf", b"%PDF-1.4 export", "application/pdf")})
+    gone = client.post("/api/patients", headers=admin, json={"name": "Export Deleted Person", "phone": "9222200002"}).json()["id"]
+    client.delete(f"/api/patients/{gone}", headers=admin)
+
+    r = client.get("/api/export/data", headers=admin)
+    assert r.status_code == 200 and "bioaide-data-" in r.headers["content-disposition"]
+    book = load_workbook(io.BytesIO(r.content))
+    assert book.sheetnames == ["Patients", "Devices", "Trials", "Fine tuning", "Visits", "Reports", "Leads", "Lead follow-ups", "Change history", "Users"]
+
+    def rows(sheet):
+        data = list(book[sheet].iter_rows(values_only=True))
+        return [dict(zip(data[0], line)) for line in data[1:]]
+
+    patients = rows("Patients")
+    assert len(patients) == client.get("/api/patients", headers=admin).json()["total"]
+    mine = [p for p in patients if p["Patient ID"] == full["patient_code"]][0]
+    assert mine["Name"] == "Export Lead" and mine["Address"] == "1 Export Road" and mine["Device serial number"] == "EXP-SN-1"
+    assert mine["Date of birth"].date().isoformat() == "1970-05-06" and mine["Ear"] == "Left"
+    # A note that looks like a formula is exported as plain text, not as a formula.
+    cell = [c for c in book["Patients"]["P"] if c.value and "HYPERLINK" in str(c.value)][0]
+    assert cell.data_type == "s"
+    assert not any("Export Deleted Person" in str(v) for sheet in book.sheetnames for line in book[sheet].iter_rows(values_only=True) for v in line)
+
+    assert [d for d in rows("Devices") if d["Device serial number"] == "EXP-SN-1"][0]["Patient ID"] == full["patient_code"]
+    trial = [x for x in rows("Trials") if x["Model"] == "Exp Trial"][0]
+    assert trial["Result"] == "Still on trial" and trial["Fine-tuning sessions"] == 1 and trial["Box bar code"] == "EXP-BAR"
+    assert [f for f in rows("Fine tuning") if f["Comment"] == "Export tuning"][0]["Trial number"] == trial["Trial number"]
+    assert any(v["Purpose"] == "Export visit" for v in rows("Visits"))
+    assert any(x["File name"] == "exp report.pdf" for x in rows("Reports"))
+    exported_lead = [x for x in rows("Leads") if x["Name"] == "Export Lead"][0]
+    assert exported_lead["Status"] == "Converted" and exported_lead["Became patient"] == full["patient_code"] and exported_lead["Interested in"] == "CI accessories"
+    assert any(f["Note"] == "Export follow-up" for f in rows("Lead follow-ups"))
+    assert any(c["Field"] == "Address" and c["After"] == "1 Export Road" for c in rows("Change history"))
+    users = rows("Users")
+    assert any(u["Main administrator"] == "Yes" for u in users)
+    assert not any("password" in str(k).lower() for k in users[0]) and b"$2b$" not in r.content
+
+    # The Patients sheet can be fed straight back into the import: here everyone is already on record.
+    check = client.post("/api/patients/import", headers=admin, files={"file": ("export.xlsx", r.content, "application/octet-stream")}).json()
+    assert check["errors"] == 0 and check["total"] == len(patients)
+
+    z = client.get("/api/export/reports", headers=admin)
+    assert z.status_code == 200
+    archive = zipfile.ZipFile(io.BytesIO(z.content))
+    entry = [n for n in archive.namelist() if n.endswith("exp report.pdf")][0]
+    assert entry.startswith(full["patient_code"] + " Export Lead/") and archive.read(entry) == b"%PDF-1.4 export"
+
+    # Main administrator only.
+    client.post("/api/users", headers=admin, json={"name": "Export Staff", "email": "exp@clinic.example.com", "password": "exp-pass-12", "modules": ["leads_patients", "reports"]})
+    staff = login(client, "exp@clinic.example.com", "exp-pass-12")
+    assert client.get("/api/export/data", headers=staff).status_code == 403
+    assert client.get("/api/export/reports", headers=staff).status_code == 403
+    assert client.get("/api/export/data").status_code == 401
+
+
 def test_missing_columns_are_added_to_an_existing_database():
     import sqlalchemy as sa
 
