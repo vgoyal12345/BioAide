@@ -10,7 +10,8 @@ Interest = Literal["cochlear_implant", "ci_accessories", "hearing_test", "hearin
 Sex = Literal["", "male", "female", "other"]
 LeadStatus = Literal["new", "in_follow_up", "converted", "closed"]
 Method = Literal["whatsapp", "email", "call", "visit"]
-DeviceType = Literal["hearing_aid", "cochlear_implant"]
+DeviceType = Literal["hearing_aid", "cochlear_implant", "processor"]
+CatalogKind = Literal["hearing_aid", "implant", "processor", "accessory"]
 
 
 class ORM(BaseModel):
@@ -170,12 +171,81 @@ class DeviceIn(BaseModel):
     warranty_until: date | None = None
     next_service_on: date | None = None
     notes: str = ""
+    catalog_item_id: int | None = None  # the entry in the admin list this was picked from
+
+
+class AccessoryIn(BaseModel):
+    catalog_item_id: int | None = None
+    name: str = Field(default="", max_length=200)
+    given_on: date | None = None
+    quantity: int = Field(default=1, ge=1, le=999)
+    notes: str = ""
+
+
+class AccessoryOut(ORM, AccessoryIn):
+    id: int
 
 
 class DeviceOut(ORM, DeviceIn):
     id: int
     device_type: str
     ear: str
+    accessories: list[AccessoryOut] = []
+
+
+class CatalogIn(BaseModel):
+    kind: CatalogKind
+    manufacturer: str = Field(default="", max_length=120)
+    model: str = Field(min_length=1, max_length=160)
+    product_code: str = Field(default="", max_length=80)
+    notes: str = ""
+    active: bool = True
+    fits: list[int] = []  # accessories only: ids of the processor models it fits
+
+
+class CatalogOut(ORM):
+    id: int
+    kind: str
+    manufacturer: str
+    model: str
+    product_code: str
+    notes: str
+    active: bool
+    fits: list[int]
+
+    @field_validator("fits", mode="before")
+    @classmethod
+    def ids_only(cls, v):
+        return [getattr(item, "id", item) for item in v or []]
+
+
+class CounsellingSessionIn(BaseModel):
+    session_date: date
+    comment: str = ""
+
+
+class CounsellingSessionOut(ORM, CounsellingSessionIn):
+    id: int
+    done_by: str
+
+
+class CounsellingIn(BaseModel):
+    start_date: date
+    end_date: date | None = None
+    outcome: Literal["", "going_ahead", "not_going_ahead"] = ""
+    notes: str = ""
+
+    @model_validator(mode="after")
+    def dates_in_order(self):
+        if self.end_date and self.end_date < self.start_date:
+            raise ValueError("The finish date cannot be before the start date")
+        return self
+
+
+class CounsellingOut(ORM, CounsellingIn):
+    id: int
+    outcome: str
+    sessions: list[CounsellingSessionOut] = []
 
 
 class TrialIn(BaseModel):
@@ -186,6 +256,7 @@ class TrialIn(BaseModel):
     bar_code: str = Field(default="", max_length=120)
     serial_number: str = Field(default="", max_length=120)
     ear: Literal["", "left", "right", "both"] = ""
+    catalog_item_id: int | None = None
     start_date: date
     end_date: date | None = None
     result: Literal["", "bought", "abandoned"] = ""
@@ -218,6 +289,7 @@ class TrialOut(ORM):
     bar_code: str
     serial_number: str
     ear: str
+    catalog_item_id: int | None = None
     start_date: date
     end_date: date | None
     result: str
@@ -277,11 +349,13 @@ class PatientOut(ORM):
     ci_hospital_type: str
     ci_city: str
     ci_surgery_date: date | None
+    ci_case: bool
     created_at: datetime
 
 
 class PatientDetail(PatientOut):
     devices: list[DeviceOut]
+    counsellings: list[CounsellingOut]
     trials: list[TrialOut]
     visits: list[VisitOut]
     reports: list[ReportOut]

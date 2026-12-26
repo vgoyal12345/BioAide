@@ -33,7 +33,9 @@ LABELS = {
     "start_date": "Trial start date",
     "end_date": "Trial finish date",
     "visit_date": "Visit date",
-    "session_date": "Fine-tuning date",
+    "session_date": "Session date",
+    "outcome": "Outcome",
+    "given_on": "Date given",
     "comment": "Comment",
     "notes": "Notes",
 }

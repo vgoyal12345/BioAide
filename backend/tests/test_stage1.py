@@ -350,7 +350,7 @@ def test_change_history(client, admin):
 
     h = client.get(f"{base}/history", headers=admin).json()
     assert [(e["action"], e["section"]) for e in h] == [
-        ("added", "Patient"), ("changed", "Patient details"), ("changed", "Cochlear implant case"),
+        ("added", "Patient"), ("changed", "Patient details"), ("changed", "Surgery details"),
         ("added", "Device"), ("changed", "Device"), ("added", "Trial"), ("changed", "Trial"),
         ("added", "Visit"), ("added", "Report"), ("deleted", "Report"),
     ]
@@ -560,7 +560,7 @@ def test_export_everything(client, admin):
     r = client.get("/api/export/data", headers=admin)
     assert r.status_code == 200 and "bioaide-data-" in r.headers["content-disposition"]
     book = load_workbook(io.BytesIO(r.content))
-    assert book.sheetnames == ["Patients", "Devices", "Trials", "Fine tuning", "Visits", "Reports", "Leads", "Lead follow-ups", "Change history", "Users"]
+    assert book.sheetnames == ["Patients", "Devices", "Processor accessories", "Counselling", "Counselling sessions", "Trials", "Fine tuning", "Visits", "Reports", "Leads", "Lead follow-ups", "Change history", "Admin lists", "Users"]
 
     def rows(sheet):
         data = list(book[sheet].iter_rows(values_only=True))
@@ -606,6 +606,155 @@ def test_export_everything(client, admin):
     assert client.get("/api/export/data", headers=staff).status_code == 403
     assert client.get("/api/export/reports", headers=staff).status_code == 403
     assert client.get("/api/export/data").status_code == 401
+
+
+def test_admin_lists(client, admin):
+    def add(**body):
+        return client.post("/api/catalog", headers=admin, json=body)
+
+    ha = add(kind="hearing_aid", manufacturer="Phonak", model="Audeo L90", product_code="PH-L90").json()
+    imp = add(kind="implant", manufacturer="Cochlear", model="CI632", product_code="CI632").json()
+    p1 = add(kind="processor", manufacturer="Cochlear", model="Nucleus 8", product_code="CP1110").json()
+    p2 = add(kind="processor", manufacturer="Cochlear", model="Kanso 2", product_code="CP1150").json()
+    acc = add(kind="accessory", manufacturer="Cochlear", model="Slimline coil", product_code="P1630", fits=[p1["id"]])
+    assert acc.status_code == 201, acc.text
+    acc = acc.json()
+    assert acc["fits"] == [p1["id"]]
+
+    # The same model cannot be entered twice in a list; an accessory only links to processors.
+    assert add(kind="processor", manufacturer="cochlear", model="nucleus  8").status_code == 409
+    assert add(kind="accessory", model="Bad link", fits=[imp["id"]]).status_code == 400
+    assert add(kind="implant", model="Has fits", fits=[p1["id"]]).status_code == 400
+    assert add(kind="spare", model="X").status_code == 422
+
+    # Editing: link the accessory to a second processor, then retire it.
+    r = client.put(f"/api/catalog/{acc['id']}", headers=admin, json={**acc, "fits": [p1["id"], p2["id"]]})
+    assert r.status_code == 200 and sorted(r.json()["fits"]) == sorted([p1["id"], p2["id"]])
+    assert client.put(f"/api/catalog/{acc['id']}", headers=admin, json={**acc, "kind": "implant", "fits": []}).status_code == 400
+    retired = add(kind="hearing_aid", model="Old Model").json()
+    client.put(f"/api/catalog/{retired['id']}", headers=admin, json={**retired, "active": False})
+    listed = [i["model"] for i in client.get("/api/catalog?kind=hearing_aid", headers=admin).json()]
+    assert "Audeo L90" in listed and "Old Model" not in listed
+    assert "Old Model" in [i["model"] for i in client.get("/api/catalog?kind=hearing_aid&include_retired=true", headers=admin).json()]
+
+    # Staff can read the lists to pick from them, but only the main administrator can change them.
+    client.post("/api/users", headers=admin, json={"name": "List Staff", "email": "lists@clinic.example.com", "password": "list-pass-12", "modules": ["leads_patients"]})
+    staff = login(client, "lists@clinic.example.com", "list-pass-12")
+    assert client.get("/api/catalog?kind=processor", headers=staff).status_code == 200
+    assert client.post("/api/catalog", headers=staff, json={"kind": "implant", "model": "Nope"}).status_code == 403
+    assert client.put(f"/api/catalog/{ha['id']}", headers=staff, json=ha).status_code == 403
+
+
+def test_cochlear_implant_case(client, admin):
+    items = {i["model"]: i for i in client.get("/api/catalog", headers=admin).json()}
+    ha, imp, p1, p2, acc = items["Audeo L90"], items["CI632"], items["Nucleus 8"], items["Kanso 2"], items["Slimline coil"]
+    only_p1 = client.post("/api/catalog", headers=admin, json={"kind": "accessory", "model": "N8 battery", "fits": [p1["id"]]}).json()
+
+    pid = client.post("/api/patients", headers=admin, json={"name": "Implant Patient", "phone": "9555511111"}).json()["id"]
+    base = f"/api/patients/{pid}"
+    assert client.get(base, headers=admin).json()["ci_case"] is False
+    # Implant sections are closed until the case is added.
+    assert client.post(f"{base}/counsellings", headers=admin, json={"start_date": "2026-12-01"}).status_code == 400
+    assert client.post(f"{base}/devices", headers=admin, json={"device_type": "processor", "catalog_item_id": p1["id"]}).status_code == 400
+
+    # "Add" asks nothing and just opens the case.
+    r = client.post(f"{base}/implant-case", headers=admin)
+    assert r.status_code == 200 and r.json()["ci_case"] is True and r.json()["counsellings"] == []
+    client.post(f"{base}/implant-case", headers=admin)  # pressing it again changes nothing
+
+    # 1. Counselling, shaped like a trial with sessions.
+    c = client.post(f"{base}/counsellings", headers=admin, json={"start_date": "2026-12-01", "notes": "Family meeting"}).json()
+    assert c["outcome"] == "" and c["sessions"] == []
+    client.post(f"{base}/counsellings/{c['id']}/sessions", headers=admin, json={"session_date": "2026-12-08", "comment": "Explained surgery"})
+    r = client.post(f"{base}/counsellings/{c['id']}/sessions", headers=admin, json={"session_date": "2026-12-03", "comment": "First talk"}).json()
+    assert [s["session_date"] for s in r["sessions"]] == ["2026-12-03", "2026-12-08"]
+    r = client.put(f"{base}/counsellings/{c['id']}", headers=admin, json={"start_date": "2026-12-01", "outcome": "going_ahead", "notes": "Family meeting"}).json()
+    assert r["outcome"] == "going_ahead" and r["end_date"] is not None
+    assert client.post(f"{base}/counsellings", headers=admin, json={"start_date": "2026-12-10", "end_date": "2026-12-01"}).status_code == 422
+
+    # 2. Surgery details use the existing fields.
+    full = client.get(base, headers=admin).json()
+    editable = {k: full[k] for k in full if k not in ("id", "patient_code", "created_at", "devices", "trials", "visits", "reports", "counsellings")}
+    client.put(base, headers=admin, json={**editable, "ci_hospital": "AIIMS", "ci_hospital_type": "government", "ci_city": "New Delhi", "ci_surgery_date": "2027-01-15"})
+
+    # 3. Implant, picked from the Implants list: model and product code fill in.
+    i = client.post(f"{base}/devices", headers=admin, json={"device_type": "cochlear_implant", "catalog_item_id": imp["id"], "serial_number": "IMP-1", "ear": "right", "fitted_on": "2027-01-15"})
+    assert i.status_code == 201, i.text
+    assert (i.json()["model"], i.json()["product_code"]) == ("Cochlear CI632", "CI632")
+    # A model from the wrong list is refused.
+    assert client.post(f"{base}/devices", headers=admin, json={"device_type": "cochlear_implant", "catalog_item_id": p1["id"]}).status_code == 400
+    assert client.post(f"{base}/devices", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": imp["id"]}).status_code == 400
+
+    # 4. Processor with accessories; only accessories listed for that processor model are accepted.
+    proc = client.post(f"{base}/devices", headers=admin, json={"device_type": "processor", "catalog_item_id": p2["id"], "serial_number": "PROC-1", "ear": "right"}).json()
+    r = client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"catalog_item_id": acc["id"], "given_on": "2027-02-01", "quantity": 2})
+    assert r.status_code == 201, r.text
+    a = r.json()["accessories"][0]
+    assert (a["name"], a["quantity"]) == ("Cochlear Slimline coil", 2)
+    assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"catalog_item_id": only_p1["id"]}).status_code == 400
+    assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"catalog_item_id": ha["id"]}).status_code == 400
+    assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={}).status_code == 400
+    r = client.put(f"{base}/devices/{proc['id']}/accessories/{a['id']}", headers=admin, json={"catalog_item_id": acc["id"], "given_on": "2027-02-01", "quantity": 3})
+    assert r.json()["accessories"][0]["quantity"] == 3
+    # Implants and hearing aids do not take accessories.
+    assert client.post(f"{base}/devices/{i.json()['id']}/accessories", headers=admin, json={"name": "X"}).status_code == 400
+    assert client.put(f"{base}/devices/{proc['id']}", headers=admin, json={"device_type": "hearing_aid"}).status_code == 400
+
+    # Hearing aid device and trial can also be picked from the Devices list.
+    d = client.post(f"{base}/devices", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": ha["id"], "serial_number": "HA-1"}).json()
+    assert d["model"] == "Phonak Audeo L90" and d["product_code"] == "PH-L90"
+    t = client.post(f"{base}/trials", headers=admin, json={"catalog_item_id": ha["id"], "start_date": "2026-12-01"}).json()
+    assert t["model"] == "Phonak Audeo L90" and t["catalog_item_id"] == ha["id"]
+    assert client.post(f"{base}/trials", headers=admin, json={"catalog_item_id": imp["id"], "start_date": "2026-12-01"}).status_code == 400
+
+    detail = client.get(base, headers=admin).json()
+    kinds = sorted(x["device_type"] for x in detail["devices"])
+    assert kinds == ["cochlear_implant", "hearing_aid", "processor"] and detail["ci_surgery_date"] == "2027-01-15"
+    assert len(detail["counsellings"]) == 1 and len(detail["counsellings"][0]["sessions"]) == 2
+    sections = [(h["action"], h["section"]) for h in client.get(f"{base}/history", headers=admin).json()]
+    for expected in [("added", "Cochlear implant case"), ("added", "Counselling"), ("added", "Counselling session"), ("changed", "Counselling"),
+                     ("changed", "Surgery details"), ("added", "Implant"), ("added", "Processor"), ("added", "Accessory"), ("changed", "Accessory"), ("added", "Device")]:
+        assert expected in sections, expected
+    assert sections.count(("added", "Cochlear implant case")) == 1
+
+
+def test_export_includes_implant_data(client, admin):
+    import io
+
+    from openpyxl import load_workbook
+
+    book = load_workbook(io.BytesIO(client.get("/api/export/data", headers=admin).content))
+
+    def rows(sheet):
+        data = list(book[sheet].iter_rows(values_only=True))
+        return [dict(zip(data[0], line)) for line in data[1:]]
+
+    assert any(a["Accessory"] == "Cochlear Slimline coil" and a["Quantity"] == 3 for a in rows("Processor accessories"))
+    assert any(c["Outcome"] == "Going ahead" and c["Sessions"] == 2 for c in rows("Counselling"))
+    assert any(s["Comment"] == "First talk" for s in rows("Counselling sessions"))
+    assert any(i["Model"] == "Slimline coil" and "Nucleus 8" in i["Fits processor models"] for i in rows("Admin lists"))
+    assert {d["Device type"] for d in rows("Devices")} >= {"Hearing aid", "Cochlear implant", "Processor"}
+    implant_patient = [p for p in rows("Patients") if p["Name"] == "Implant Patient"][0]
+    assert implant_patient["Cochlear implant case"] == "Yes" and implant_patient["Device serial number"] == "HA-1"
+
+
+def test_older_implant_patients_become_implant_cases():
+    from app import main as app_main
+    from app.db import SessionLocal
+    from app.models import Patient
+
+    with SessionLocal() as db:
+        db.add_all([
+            Patient(patient_code="BA-OLDCI", name="Old Implant Patient", ci_hospital="Apollo", ci_case=False),
+            Patient(patient_code="BA-OLDHA", name="Old Hearing Aid Patient", ci_case=False),
+        ])
+        db.commit()
+    app_main.mark_existing_implant_cases()
+    with SessionLocal() as db:
+        flags = {p.patient_code: p.ci_case for p in db.query(Patient).filter(Patient.patient_code.in_(["BA-OLDCI", "BA-OLDHA"]))}
+        assert flags == {"BA-OLDCI": True, "BA-OLDHA": False}
+        db.query(Patient).filter(Patient.patient_code.in_(["BA-OLDCI", "BA-OLDHA"])).delete(synchronize_session=False)
+        db.commit()
 
 
 def test_missing_columns_are_added_to_an_existing_database():

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import audit, schemas, storage
 from ..config import settings
 from ..db import get_db
-from ..models import ChangeLog, FineTuning, Lead, Patient, now, PatientDevice, Report, Trial, User, Visit
+from ..models import CATALOG_KIND_FOR_DEVICE, CatalogItem, ChangeLog, Counselling, CounsellingSession, DeviceAccessory, FineTuning, Lead, Patient, now, PatientDevice, Report, Trial, User, Visit
 from ..security import require_main_admin, require_module
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
@@ -150,7 +150,7 @@ def update_patient(
     if changes := audit.differences(patient, personal):
         audit.record(db, patient.id, user, "changed", "Patient details", "", changes)
     if changes := audit.differences(patient, implant):
-        audit.record(db, patient.id, user, "changed", "Cochlear implant case", "", changes)
+        audit.record(db, patient.id, user, "changed", "Surgery details", "", changes)
     for key, value in data.items():
         setattr(patient, key, value)
     db.commit()
@@ -181,15 +181,36 @@ def patient_history(patient_id: int, _: User = Depends(access), db: Session = De
     return db.scalars(select(ChangeLog).where(ChangeLog.patient_id == patient_id).order_by(ChangeLog.id)).all()
 
 
-# ---- devices ----
+# ---- devices: hearing aids, implants and processors ----
+DEVICE_SECTION = {"hearing_aid": "Device", "cochlear_implant": "Implant", "processor": "Processor"}
+
+
+def _from_catalog(values: dict, kind: str, db: Session) -> dict:
+    """Check the admin-list entry a device or trial was picked from, and take its model and
+    product code when staff left them blank."""
+    item_id = values.get("catalog_item_id")
+    if item_id is None:
+        return values
+    item = db.get(CatalogItem, item_id)
+    if item is None or item.kind != kind:
+        raise HTTPException(400, "Pick the model from the right admin list")
+    values["model"] = values.get("model") or " ".join(x for x in [item.manufacturer, item.model] if x)
+    values["product_code"] = values.get("product_code") or item.product_code
+    return values
+
+
 @router.post("/{patient_id}/devices", response_model=schemas.DeviceOut, status_code=201)
 def add_device(
     patient_id: int, body: schemas.DeviceIn, user: User = Depends(access), db: Session = Depends(get_db)
 ):
-    get_patient(patient_id, db)
-    device = PatientDevice(patient_id=patient_id, **body.model_dump())
+    patient = get_patient(patient_id, db)
+    if body.device_type != "hearing_aid" and not patient.ci_case:
+        raise HTTPException(400, "Add the cochlear implant case to this patient first")
+    values = _from_catalog(body.model_dump(), CATALOG_KIND_FOR_DEVICE[body.device_type], db)
+    device = PatientDevice(patient_id=patient_id, **values)
     db.add(device)
-    audit.record(db, patient_id, user, "added", "Device", _device_name(device), audit.filled(body.model_dump()))
+    shown = {k: v for k, v in values.items() if k != "catalog_item_id"}
+    audit.record(db, patient_id, user, "added", DEVICE_SECTION[body.device_type], _device_name(device), audit.filled(shown))
     db.commit()
     return device
 
@@ -203,18 +224,180 @@ def update_device(
     db: Session = Depends(get_db),
 ):
     device = get_child(PatientDevice, device_id, patient_id, db)
-    changes = audit.differences(device, body.model_dump())
-    for key, value in body.model_dump().items():
+    if device.device_type != body.device_type:
+        raise HTTPException(400, "The kind of device cannot be changed; add a new one instead")
+    values = _from_catalog(body.model_dump(), CATALOG_KIND_FOR_DEVICE[body.device_type], db)
+    changes = audit.differences(device, {k: v for k, v in values.items() if k != "catalog_item_id"})
+    for key, value in values.items():
         setattr(device, key, value)
     if changes:
-        audit.record(db, patient_id, user, "changed", "Device", _device_name(device), changes)
+        audit.record(db, patient_id, user, "changed", DEVICE_SECTION[device.device_type], _device_name(device), changes)
     db.commit()
     return device
 
 
-# ---- trials ----
-def _trial_values(body: schemas.TrialIn) -> dict:
+# ---- accessories of a processor ----
+def _accessory_values(device: PatientDevice, body: schemas.AccessoryIn, db: Session) -> dict:
+    if device.device_type != "processor":
+        raise HTTPException(400, "Only a processor can have accessories")
+    values = body.model_dump()
+    if body.catalog_item_id is not None:
+        item = db.get(CatalogItem, body.catalog_item_id)
+        if item is None or item.kind != "accessory":
+            raise HTTPException(400, "Pick the accessory from the Accessories list")
+        # When the processor came from the admin list, the accessory must be one that fits it.
+        if device.catalog_item_id is not None and device.catalog_item_id not in [f.id for f in item.fits]:
+            raise HTTPException(400, "This accessory is not listed for this processor model")
+        values["name"] = values["name"] or " ".join(x for x in [item.manufacturer, item.model] if x)
+    if not values["name"]:
+        raise HTTPException(400, "Choose an accessory or type its name")
+    return values
+
+
+@router.post("/{patient_id}/devices/{device_id}/accessories", response_model=schemas.DeviceOut, status_code=201)
+def add_accessory(
+    patient_id: int,
+    device_id: int,
+    body: schemas.AccessoryIn,
+    user: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    device = get_child(PatientDevice, device_id, patient_id, db)
+    values = _accessory_values(device, body, db)
+    device.accessories.append(DeviceAccessory(**values))
+    shown = {k: v for k, v in values.items() if k != "catalog_item_id"}
+    audit.record(db, patient_id, user, "added", "Accessory", f"{values['name']} for {_device_name(device)}", audit.filled(shown))
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+@router.put("/{patient_id}/devices/{device_id}/accessories/{accessory_id}", response_model=schemas.DeviceOut)
+def update_accessory(
+    patient_id: int,
+    device_id: int,
+    accessory_id: int,
+    body: schemas.AccessoryIn,
+    user: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    device = get_child(PatientDevice, device_id, patient_id, db)
+    accessory = db.get(DeviceAccessory, accessory_id)
+    if accessory is None or accessory.device_id != device.id:
+        raise HTTPException(404, "Record not found")
+    values = _accessory_values(device, body, db)
+    changes = audit.differences(accessory, {k: v for k, v in values.items() if k != "catalog_item_id"})
+    for key, value in values.items():
+        setattr(accessory, key, value)
+    if changes:
+        audit.record(db, patient_id, user, "changed", "Accessory", f"{accessory.name} for {_device_name(device)}", changes)
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+# ---- cochlear implant case and counselling ----
+@router.post("/{patient_id}/implant-case", response_model=schemas.PatientDetail)
+def add_implant_case(patient_id: int, user: User = Depends(access), db: Session = Depends(get_db)):
+    """Turn the patient into a cochlear implant case. Nothing is asked; the four sections
+    (counselling, surgery, implants, processors) simply become available."""
+    patient = get_patient(patient_id, db)
+    if not patient.ci_case:
+        patient.ci_case = True
+        audit.record(db, patient_id, user, "added", "Cochlear implant case")
+        db.commit()
+    return patient
+
+
+def _implant_patient(patient_id: int, db: Session) -> Patient:
+    patient = get_patient(patient_id, db)
+    if not patient.ci_case:
+        raise HTTPException(400, "Add the cochlear implant case to this patient first")
+    return patient
+
+
+def _counselling_name(c: Counselling) -> str:
+    return f"started {audit.show(c.start_date)}"
+
+
+@router.post("/{patient_id}/counsellings", response_model=schemas.CounsellingOut, status_code=201)
+def add_counselling(
+    patient_id: int, body: schemas.CounsellingIn, user: User = Depends(access), db: Session = Depends(get_db)
+):
+    _implant_patient(patient_id, db)
     data = body.model_dump()
+    if data["outcome"] and data["end_date"] is None:
+        data["end_date"] = max(date.today(), data["start_date"])
+    counselling = Counselling(patient_id=patient_id, **data)
+    db.add(counselling)
+    audit.record(db, patient_id, user, "added", "Counselling", _counselling_name(counselling), audit.filled(data))
+    db.commit()
+    return counselling
+
+
+@router.put("/{patient_id}/counsellings/{counselling_id}", response_model=schemas.CounsellingOut)
+def update_counselling(
+    patient_id: int,
+    counselling_id: int,
+    body: schemas.CounsellingIn,
+    user: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    counselling = get_child(Counselling, counselling_id, patient_id, db)
+    data = body.model_dump()
+    if data["outcome"] and data["end_date"] is None:
+        data["end_date"] = max(date.today(), data["start_date"])
+    changes = audit.differences(counselling, data)
+    for key, value in data.items():
+        setattr(counselling, key, value)
+    if changes:
+        audit.record(db, patient_id, user, "changed", "Counselling", _counselling_name(counselling), changes)
+    db.commit()
+    return counselling
+
+
+@router.post("/{patient_id}/counsellings/{counselling_id}/sessions", response_model=schemas.CounsellingOut, status_code=201)
+def add_counselling_session(
+    patient_id: int,
+    counselling_id: int,
+    body: schemas.CounsellingSessionIn,
+    user: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    counselling = get_child(Counselling, counselling_id, patient_id, db)
+    counselling.sessions.append(CounsellingSession(done_by=user.name, **body.model_dump()))
+    audit.record(db, patient_id, user, "added", "Counselling session", _counselling_name(counselling), audit.filled(body.model_dump()))
+    db.commit()
+    db.refresh(counselling)
+    return counselling
+
+
+@router.put("/{patient_id}/counsellings/{counselling_id}/sessions/{session_id}", response_model=schemas.CounsellingOut)
+def update_counselling_session(
+    patient_id: int,
+    counselling_id: int,
+    session_id: int,
+    body: schemas.CounsellingSessionIn,
+    user: User = Depends(access),
+    db: Session = Depends(get_db),
+):
+    counselling = get_child(Counselling, counselling_id, patient_id, db)
+    session = db.get(CounsellingSession, session_id)
+    if session is None or session.counselling_id != counselling.id:
+        raise HTTPException(404, "Record not found")
+    changes = audit.differences(session, body.model_dump())
+    for key, value in body.model_dump().items():
+        setattr(session, key, value)
+    if changes:
+        audit.record(db, patient_id, user, "changed", "Counselling session", _counselling_name(counselling), changes)
+    db.commit()
+    db.refresh(counselling)
+    return counselling
+
+
+# ---- trials ----
+def _trial_values(body: schemas.TrialIn, db: Session) -> dict:
+    data = _from_catalog(body.model_dump(), "hearing_aid", db)
     # A trial with a result has ended; record today if no finish date was given.
     if data["result"] and data["end_date"] is None:
         data["end_date"] = max(date.today(), data["start_date"])
@@ -226,10 +409,10 @@ def add_trial(
     patient_id: int, body: schemas.TrialIn, user: User = Depends(access), db: Session = Depends(get_db)
 ):
     get_patient(patient_id, db)
-    data = _trial_values(body)
+    data = _trial_values(body, db)
     trial = Trial(patient_id=patient_id, **data)
     db.add(trial)
-    audit.record(db, patient_id, user, "added", "Trial", _device_name(trial), audit.filled(data))
+    audit.record(db, patient_id, user, "added", "Trial", _device_name(trial), audit.filled({k: v for k, v in data.items() if k != "catalog_item_id"}))
     db.commit()
     return trial
 
@@ -243,8 +426,8 @@ def update_trial(
     db: Session = Depends(get_db),
 ):
     trial = get_child(Trial, trial_id, patient_id, db)
-    data = _trial_values(body)
-    changes = audit.differences(trial, data)
+    data = _trial_values(body, db)
+    changes = audit.differences(trial, {k: v for k, v in data.items() if k != "catalog_item_id"})
     for key, value in data.items():
         setattr(trial, key, value)
     if changes:

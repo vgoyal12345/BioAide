@@ -4,6 +4,8 @@ import { api, downloadFile, label, whatsappLink } from "./api";
 import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
 import { COUNTRIES } from "./countries";
 import { useAuth } from "./auth";
+import { ImplantCase, fillFromList, modelPicker, withListId } from "./ci";
+import { CatalogItem } from "./lists";
 
 const SOURCES = ["social_media", "phone", "walk_in", "referral", "email", "website", "other"];
 
@@ -26,16 +28,7 @@ export const patientFields: FieldDef[] = [
   { name: "notes", label: "Notes", type: "textarea", wide: true },
 ];
 
-const implantFields: FieldDef[] = [
-  { name: "ci_counselling_done", label: "Counselling done", type: "checkbox" },
-  { name: "ci_hospital", label: "Hospital" },
-  { name: "ci_hospital_type", label: "Hospital type", type: "select", options: opts(["", "private", "government"]) },
-  { name: "ci_city", label: "City of surgery" },
-  { name: "ci_surgery_date", label: "Surgery date", type: "date" },
-];
-
 const deviceFields: FieldDef[] = [
-  { name: "device_type", label: "Device type", type: "select", options: opts(["hearing_aid", "cochlear_implant"]) },
   { name: "model", label: "Model" },
   { name: "product_code", label: "Product code" },
   { name: "bar_code", label: "Box bar code" },
@@ -48,7 +41,6 @@ const deviceFields: FieldDef[] = [
 ];
 
 const trialFields: FieldDef[] = [
-  { name: "device_type", label: "Device type", type: "select", options: opts(["hearing_aid"]) },
   { name: "model", label: "Model" },
   { name: "product_code", label: "Product code" },
   { name: "bar_code", label: "Box bar code" },
@@ -75,10 +67,10 @@ const visitFields: FieldDef[] = [
 export const blankPatient = {
   name: "", father_name: "", age: null, date_of_birth: null, sex: "", phone: "", whatsapp: "", email: "",
   city: "", pin_code: "", country: "India", current_device: "", source: "walk_in", referred_by: "", address: "", notes: "",
-  ci_counselling_done: false, ci_hospital: "", ci_hospital_type: "", ci_city: "", ci_surgery_date: null,
+  ci_hospital: "", ci_hospital_type: "", ci_city: "", ci_surgery_date: null,
 };
 const blankDevice = {
-  device_type: "hearing_aid", model: "", product_code: "", bar_code: "", serial_number: "", ear: "",
+  device_type: "hearing_aid", catalog_item_id: null, model: "", product_code: "", bar_code: "", serial_number: "", ear: "",
   fitted_on: null, warranty_until: null, next_service_on: null, notes: "",
 };
 
@@ -127,12 +119,13 @@ export const trialDevice = (t: any) => (
   </>
 );
 
-type Dialog = null | { kind: "patient" | "implant" | "device" | "trial" | "tuning" | "visit" | "report" | "history"; row?: any };
+type Dialog = null | { kind: "patient" | "device" | "trial" | "tuning" | "visit" | "report" | "history"; row?: any };
 
 export function PatientDetail() {
   const { id } = useParams();
   const { data: p, error, reload } = useLoad(() => api(`/patients/${id}`), [id]);
   const { data: enquiries } = useLoad<any[]>(() => api(`/patients/${id}/leads`), [id]);
+  const { data: catalog } = useLoad<CatalogItem[]>(() => api("/catalog?include_retired=true"), []);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [message, setMessage] = useState("");
   const nav = useNavigate();
@@ -150,7 +143,9 @@ export function PatientDetail() {
       setMessage(e.message);
     }
   };
-  const hasImplantCase = p.ci_hospital || p.ci_counselling_done || p.ci_surgery_date || p.devices.some((d: any) => d.device_type === "cochlear_implant");
+  const items = catalog || [];
+  const hearingAids = p.devices.filter((d: any) => d.device_type === "hearing_aid");
+  const aidPicker = (current?: number | null) => modelPicker(items, "hearing_aid", current, "Hearing aid model (from the Devices list)");
   const remind = (d: any) =>
     window.open(
       whatsappLink(p.whatsapp || p.phone, `Hello ${p.name}, this is BioAide Speech & Hearing Services. The service for your ${d.model || label(d.device_type)} is due on ${fmtDate(d.next_service_on)}. Please contact us to book a visit.`),
@@ -185,31 +180,18 @@ export function PatientDetail() {
       </dl>
       {p.notes && <p className="notes">{p.notes}</p>}
 
-      <div className="bar">
-        <h2>Cochlear implant case</h2>
-        <button className="secondary" onClick={() => setDialog({ kind: "implant" })}>{hasImplantCase ? "Edit" : "Add"}</button>
-      </div>
-      {hasImplantCase ? (
-        <dl className="facts">
-          <div><dt>Counselling</dt><dd>{p.ci_counselling_done ? "Done" : "Not yet"}</dd></div>
-          <div><dt>Hospital</dt><dd>{p.ci_hospital || "—"} {p.ci_hospital_type && `(${p.ci_hospital_type})`}</dd></div>
-          <div><dt>City</dt><dd>{p.ci_city || "—"}</dd></div>
-          <div><dt>Surgery date</dt><dd>{fmtDate(p.ci_surgery_date)}</dd></div>
-        </dl>
-      ) : (
-        <p className="muted">Not a cochlear implant case.</p>
-      )}
+      <ImplantCase p={p} base={base} reload={reload} catalog={catalog || []} />
 
       <div className="bar">
-        <h2>Devices</h2>
-        <button onClick={() => setDialog({ kind: "device" })}>Add device</button>
+        <h2>Hearing aids</h2>
+        <button onClick={() => setDialog({ kind: "device" })}>Add hearing aid</button>
       </div>
       <table>
         <thead><tr><th>Device</th><th>Serial number</th><th>Fitted</th><th>Warranty until</th><th>Next service</th><th></th></tr></thead>
         <tbody>
-          {p.devices.map((d: any) => (
+          {hearingAids.map((d: any) => (
             <tr key={d.id}>
-              <td>{label(d.device_type)}{d.model && ` · ${d.model}`}{d.ear && ` · ${d.ear}`}</td>
+              <td>{[d.model || "Hearing aid", d.ear].filter(Boolean).join(" · ")}</td>
               <td>{d.serial_number || "—"}</td>
               <td>{fmtDate(d.fitted_on)}</td>
               <td className={d.warranty_until && d.warranty_until < today() ? "muted" : ""}>{fmtDate(d.warranty_until)}</td>
@@ -220,7 +202,7 @@ export function PatientDetail() {
               </td>
             </tr>
           ))}
-          {p.devices.length === 0 && <tr><td colSpan={6}>No devices recorded.</td></tr>}
+          {hearingAids.length === 0 && <tr><td colSpan={6}>No hearing aids recorded.</td></tr>}
         </tbody>
       </table>
 
@@ -341,17 +323,13 @@ export function PatientDetail() {
         <FormDialog title="Edit patient" defs={patientFields} initial={p} onClose={close}
           onSave={(v) => api(base, { method: "PUT", body: v }).then(reload)} />
       )}
-      {dialog?.kind === "implant" && (
-        <FormDialog title="Cochlear implant case" defs={implantFields} initial={p} onClose={close}
-          onSave={(v) => api(base, { method: "PUT", body: v }).then(reload)} />
-      )}
       {dialog?.kind === "device" && (
-        <FormDialog title={dialog.row ? "Edit device" : "Add device"} defs={deviceFields} initial={dialog.row || blankDevice} onClose={close}
-          onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/devices`, { body: v })).then(reload)} />
+        <FormDialog title={dialog.row ? "Edit hearing aid" : "Add hearing aid"} defs={[aidPicker(dialog.row?.catalog_item_id), ...deviceFields]} initial={dialog.row || blankDevice} onClose={close} adjust={fillFromList(items)}
+          onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: withListId(v) }) : api(`${base}/devices`, { body: withListId(v) })).then(reload)} />
       )}
       {dialog?.kind === "trial" && (
-        <FormDialog title={dialog.row ? "Trial" : "Add trial"} defs={trialFields} initial={dialog.row || { device_type: "hearing_aid", model: "", product_code: "", bar_code: "", serial_number: "", ear: "", device: "", start_date: today(), end_date: null, result: "", notes: "" }} onClose={close}
-          onSave={(v) => (dialog.row ? api(`${base}/trials/${dialog.row.id}`, { method: "PUT", body: v }) : api(`${base}/trials`, { body: v })).then(reload)} />
+        <FormDialog title={dialog.row ? "Trial" : "Add trial"} defs={[aidPicker(dialog.row?.catalog_item_id), ...trialFields]} adjust={fillFromList(items)} initial={dialog.row || { device_type: "hearing_aid", catalog_item_id: null, model: "", product_code: "", bar_code: "", serial_number: "", ear: "", device: "", start_date: today(), end_date: null, result: "", notes: "" }} onClose={close}
+          onSave={(v) => (dialog.row ? api(`${base}/trials/${dialog.row.id}`, { method: "PUT", body: withListId(v) }) : api(`${base}/trials`, { body: withListId(v) })).then(reload)} />
       )}
       {dialog?.kind === "tuning" && (
         <FormDialog

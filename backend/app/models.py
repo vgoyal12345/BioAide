@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Table, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -12,7 +12,10 @@ LEAD_SOURCES = ["social_media", "phone", "walk_in", "referral", "email", "websit
 LEAD_INTERESTS = ["cochlear_implant", "ci_accessories", "hearing_test", "hearing_aid", "other"]
 LEAD_STATUSES = ["new", "in_follow_up", "converted", "closed"]
 FOLLOW_UP_METHODS = ["whatsapp", "email", "call", "visit"]
-DEVICE_TYPES = ["hearing_aid", "cochlear_implant"]
+DEVICE_TYPES = ["hearing_aid", "cochlear_implant", "processor"]
+# Admin lists. A patient's hearing aid, implant or processor is picked from the list of its kind.
+CATALOG_KINDS = ["hearing_aid", "implant", "processor", "accessory"]
+CATALOG_KIND_FOR_DEVICE = {"hearing_aid": "hearing_aid", "cochlear_implant": "implant", "processor": "processor"}
 
 
 def now() -> datetime:
@@ -97,6 +100,8 @@ class Patient(Base):
     ci_hospital_type: Mapped[str] = mapped_column(String(20), default="")  # private / government
     ci_city: Mapped[str] = mapped_column(String(80), default="")
     ci_surgery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # True once "Add" is pressed under Cochlear implant case; opens the four implant sections.
+    ci_case: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     # A deleted patient is never removed from the database. It is only marked here and then
     # left out of every screen, list, search, count and duplicate check.
@@ -107,6 +112,9 @@ class Patient(Base):
     )
     visits: Mapped[list["Visit"]] = relationship(
         back_populates="patient", cascade="all, delete-orphan", order_by="Visit.visit_date.desc(), Visit.id.desc()"
+    )
+    counsellings: Mapped[list["Counselling"]] = relationship(
+        back_populates="patient", cascade="all, delete-orphan", order_by="Counselling.start_date.desc(), Counselling.id.desc()"
     )
     trials: Mapped[list["Trial"]] = relationship(
         back_populates="patient", cascade="all, delete-orphan", order_by="Trial.start_date.desc(), Trial.id.desc()"
@@ -130,7 +138,83 @@ class PatientDevice(Base):
     warranty_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     next_service_on: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     notes: Mapped[str] = mapped_column(Text, default="")
+    catalog_item_id: Mapped[int | None] = mapped_column(ForeignKey("catalog_items.id"), nullable=True)
     patient: Mapped[Patient] = relationship(back_populates="devices")
+    # Only processors have accessories.
+    accessories: Mapped[list["DeviceAccessory"]] = relationship(
+        back_populates="device", cascade="all, delete-orphan", order_by="DeviceAccessory.id"
+    )
+
+
+class DeviceAccessory(Base):
+    """An accessory given with a patient's processor."""
+
+    __tablename__ = "device_accessories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("patient_devices.id"), index=True)
+    catalog_item_id: Mapped[int | None] = mapped_column(ForeignKey("catalog_items.id"), nullable=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    given_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    device: Mapped[PatientDevice] = relationship(back_populates="accessories")
+
+
+# Which processor models an accessory fits.
+catalog_fits = Table(
+    "catalog_fits",
+    Base.metadata,
+    Column("accessory_id", ForeignKey("catalog_items.id"), primary_key=True),
+    Column("processor_id", ForeignKey("catalog_items.id"), primary_key=True),
+)
+
+
+class CatalogItem(Base):
+    """One entry in an admin list: a hearing aid, implant, processor or accessory model."""
+
+    __tablename__ = "catalog_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), index=True)
+    manufacturer: Mapped[str] = mapped_column(String(120), default="")
+    model: Mapped[str] = mapped_column(String(160))
+    product_code: Mapped[str] = mapped_column(String(80), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # For an accessory: the processor models it fits.
+    fits: Mapped[list["CatalogItem"]] = relationship(
+        secondary=catalog_fits,
+        primaryjoin=lambda: CatalogItem.id == catalog_fits.c.accessory_id,
+        secondaryjoin=lambda: CatalogItem.id == catalog_fits.c.processor_id,
+        order_by=lambda: CatalogItem.model,
+    )
+
+
+class Counselling(Base):
+    """Cochlear implant counselling: one record with its sessions, shaped like a trial."""
+
+    __tablename__ = "counsellings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id"), index=True)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(20), default="")  # "" = undecided, going_ahead, not_going_ahead
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    patient: Mapped["Patient"] = relationship(back_populates="counsellings")
+    sessions: Mapped[list["CounsellingSession"]] = relationship(
+        back_populates="counselling", cascade="all, delete-orphan", order_by="CounsellingSession.session_date, CounsellingSession.id"
+    )
+
+
+class CounsellingSession(Base):
+    __tablename__ = "counselling_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    counselling_id: Mapped[int] = mapped_column(ForeignKey("counsellings.id"), index=True)
+    session_date: Mapped[date] = mapped_column(Date)
+    comment: Mapped[str] = mapped_column(Text, default="")
+    done_by: Mapped[str] = mapped_column(String(120), default="")
+    counselling: Mapped[Counselling] = relationship(back_populates="sessions")
 
 
 class Trial(Base):
@@ -146,6 +230,7 @@ class Trial(Base):
     bar_code: Mapped[str] = mapped_column(String(120), default="")
     serial_number: Mapped[str] = mapped_column(String(120), default="")
     ear: Mapped[str] = mapped_column(String(10), default="")  # left / right / both
+    catalog_item_id: Mapped[int | None] = mapped_column(ForeignKey("catalog_items.id"), nullable=True)
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     result: Mapped[str] = mapped_column(String(20), default="", index=True)  # "" = active, bought, abandoned

@@ -19,7 +19,7 @@ from starlette.background import BackgroundTask
 
 from .. import storage
 from ..db import get_db
-from ..models import ChangeLog, Lead, Patient, Report, User
+from ..models import CatalogItem, ChangeLog, Lead, Patient, Report, User
 from ..security import require_main_admin
 
 router = APIRouter(prefix="/api/export", tags=["export"])
@@ -74,7 +74,8 @@ def build_workbook(db: Session):
         select(Patient)
         .where(Patient.deleted_at.is_(None))
         .options(
-            selectinload(Patient.devices), selectinload(Patient.trials), selectinload(Patient.visits), selectinload(Patient.reports)
+            selectinload(Patient.devices), selectinload(Patient.trials), selectinload(Patient.visits), selectinload(Patient.reports),
+            selectinload(Patient.counsellings),
         )
         .order_by(Patient.id)
     ).all()
@@ -85,32 +86,46 @@ def build_workbook(db: Session):
     book.remove(book.active)
 
     # The first sheet uses the same headings as the import template, so it can be imported into
-    # another BioAide system as it is. Its device columns hold each patient's first device.
+    # another BioAide system as it is. Its device columns hold each patient's first hearing aid.
     rows = []
     for p in patients:
-        first = sorted(p.devices, key=lambda d: d.id)[0] if p.devices else None
+        hearing_aids = sorted((d for d in p.devices if d.device_type == "hearing_aid"), key=lambda d: d.id)
+        first = hearing_aids[0] if hearing_aids else None
         rows.append([
             p.name, p.father_name, p.age, p.date_of_birth, words(p.sex), p.phone, p.whatsapp, p.email, p.address, p.city,
             p.pin_code, p.country, p.current_device, words(p.source), p.referred_by, p.notes,
             words(first.device_type) if first else "", first.model if first else "", first.product_code if first else "",
             first.serial_number if first else "", words(first.ear) if first else "", first.fitted_on if first else None,
             first.warranty_until if first else None, first.next_service_on if first else None,
-            p.patient_code, when(p.created_at), p.ci_counselling_done, p.ci_hospital, words(p.ci_hospital_type), p.ci_city, p.ci_surgery_date,
+            p.patient_code, when(p.created_at), p.ci_case, p.ci_hospital, words(p.ci_hospital_type), p.ci_city, p.ci_surgery_date,
         ])
     add_sheet(book, "Patients", [
         "Name", "Father's name", "Age", "Date of birth", "Sex", "Phone", "WhatsApp number", "Email", "Address", "City",
         "PIN code", "Country", "Device used before", "How they came to us", "Referred by", "Notes",
         "Device type", "Device model", "Product code", "Device serial number", "Ear", "Date fitted", "Warranty until", "Next service date",
-        "Patient ID", "Registered on", "Implant counselling done", "Implant hospital", "Implant hospital type", "Implant city", "Implant surgery date",
+        "Patient ID", "Registered on", "Cochlear implant case", "Implant hospital", "Implant hospital type", "Implant city", "Implant surgery date",
     ], rows)
 
-    add_sheet(book, "Devices", [
+    add_sheet(book, "Devices", [  # hearing aids, implants and processors
         "Patient ID", "Patient name", "Device type", "Model", "Product code", "Box bar code", "Device serial number", "Ear",
         "Date fitted", "Warranty until", "Next service date", "Notes",
     ], [
         [p.patient_code, p.name, words(d.device_type), d.model, d.product_code, d.bar_code, d.serial_number, words(d.ear),
          d.fitted_on, d.warranty_until, d.next_service_on, d.notes]
         for p in patients for d in sorted(p.devices, key=lambda d: d.id)
+    ])
+
+    add_sheet(book, "Processor accessories", ["Patient ID", "Patient name", "Processor", "Processor serial number", "Accessory", "Quantity", "Date given", "Notes"], [
+        [p.patient_code, p.name, d.model, d.serial_number, a.name, a.quantity, a.given_on, a.notes]
+        for p in patients for d in sorted(p.devices, key=lambda d: d.id) for a in d.accessories
+    ])
+
+    counsellings = [(p, c) for p in patients for c in sorted(p.counsellings, key=lambda c: c.id)]
+    add_sheet(book, "Counselling", ["Counselling number", "Patient ID", "Patient name", "Start date", "Finish date", "Outcome", "Notes", "Sessions"], [
+        [c.id, p.patient_code, p.name, c.start_date, c.end_date, words(c.outcome) or "Undecided", c.notes, len(c.sessions)] for p, c in counsellings
+    ])
+    add_sheet(book, "Counselling sessions", ["Counselling number", "Patient ID", "Patient name", "Date", "Comment", "Recorded by"], [
+        [c.id, p.patient_code, p.name, s.session_date, s.comment, s.done_by] for p, c in counsellings for s in c.sessions
     ])
 
     trials = [(p, t) for p in patients for t in sorted(p.trials, key=lambda t: t.id)]
@@ -159,6 +174,11 @@ def build_workbook(db: Session):
         [when(c.at), code[c.patient_id], name[c.patient_id], c.user_name, words(c.action), c.section, c.item,
          ch.get("field", ""), ch.get("old", ""), ch.get("new", "")]
         for c in changes for ch in (c.changes or [{}])
+    ])
+
+    items = db.scalars(select(CatalogItem).options(selectinload(CatalogItem.fits)).order_by(CatalogItem.kind, CatalogItem.manufacturer, CatalogItem.model)).all()
+    add_sheet(book, "Admin lists", ["List", "Manufacturer", "Model", "Product code", "Fits processor models", "Notes", "In use"], [
+        [words(i.kind), i.manufacturer, i.model, i.product_code, ", ".join(f.model for f in i.fits), i.notes, i.active] for i in items
     ])
 
     add_sheet(book, "Users", ["Name", "Email", "Job title", "Main administrator", "Modules", "Active"], [

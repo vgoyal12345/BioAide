@@ -9,6 +9,7 @@ import { Register } from "./register";
 import { Trials } from "./trials";
 import { ImportPatients } from "./importer";
 import { ExportData } from "./exporter";
+import { AdminLists } from "./lists";
 import { AuthContext, useAuth } from "./auth";
 import { Audiogram, Wordmark } from "./brand";
 import { useLoad } from "./ui";
@@ -134,6 +135,7 @@ function Office({ user, logout }: { user: User; logout: () => void }) {
           {can("reminders") && link("/backoffice/reminders", "Reminders")}
           {can("online_orders") && link("/backoffice/online-orders", "Online orders")}
           {can("reports") && link("/backoffice/reports", "Reports")}
+          {user.is_main_admin && link("/backoffice/lists", "Admin lists")}
           {user.is_main_admin && link("/backoffice/users", "Users")}
           {user.is_main_admin && link("/backoffice/export", "Export data")}
           <div className="who">
@@ -223,6 +225,7 @@ function App() {
         <Route path="reminders" element={guard("reminders", <ComingSoon module="reminders" stage={3} />)} />
         <Route path="reports" element={guard("reports", <ComingSoon module="reports" stage={3} />)} />
         <Route path="online-orders" element={guard("online_orders", <ComingSoon module="online_orders" stage={4} />)} />
+        <Route path="lists" element={user?.is_main_admin ? <AdminLists /> : <Navigate to="/backoffice" replace />} />
         <Route path="export" element={user?.is_main_admin ? <ExportData /> : <Navigate to="/backoffice" replace />} />
         <Route path="users" element={user?.is_main_admin ? <Users /> : <Navigate to="/backoffice" replace />} />
       </Route>

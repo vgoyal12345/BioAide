@@ -3,14 +3,14 @@ from datetime import date
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import func, inspect, select, text
+from sqlalchemy import func, inspect, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Base, SessionLocal, engine, get_db
 from . import schemas
 from .models import Lead, Patient, PatientDevice, Trial, User
-from .routers import auth, exporter, importer, leads, patients
+from .routers import auth, catalog, exporter, importer, leads, patients
 from .security import current_user, hash_password, require_module
 
 
@@ -43,6 +43,22 @@ def add_missing_columns() -> None:
                 conn.execute(text(ddl))
 
 
+def mark_existing_implant_cases() -> None:
+    """Patients who had implant details before the implant case flag existed count as implant cases."""
+    with SessionLocal() as db:
+        with_implant = select(PatientDevice.patient_id).where(PatientDevice.device_type == "cochlear_implant")
+        db.execute(
+            update(Patient)
+            .where(
+                Patient.ci_case.is_(False),
+                or_(Patient.ci_hospital != "", Patient.ci_surgery_date.is_not(None), Patient.ci_counselling_done.is_(True), Patient.id.in_(with_implant)),
+            )
+            .values(ci_case=True)
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+
+
 def create_first_admin() -> None:
     """On an empty database, create the main administrator from the settings."""
     with SessionLocal() as db:
@@ -67,6 +83,7 @@ async def lifespan(_: FastAPI):
             raise RuntimeError("Set SECRET_KEY (32+ characters) and ADMIN_PASSWORD before starting")
     Base.metadata.create_all(engine)
     add_missing_columns()
+    mark_existing_implant_cases()
     create_first_admin()
     yield
 
@@ -80,6 +97,7 @@ app.add_middleware(
 )
 app.include_router(auth.router)
 app.include_router(leads.router)
+app.include_router(catalog.router)
 app.include_router(exporter.router)
 app.include_router(importer.router)
 app.include_router(patients.router)
