@@ -174,6 +174,10 @@ class DeviceIn(BaseModel):
     catalog_item_id: int | None = None  # the entry in the admin list this was picked from
 
 
+class PatientTypeIn(BaseModel):
+    patient_type: Literal["hearing_aid", "cochlear_implant"]
+
+
 class AccessoryIn(BaseModel):
     catalog_item_id: int | None = None
     name: str = Field(default="", max_length=200)
@@ -350,6 +354,7 @@ class PatientOut(ORM):
     ci_city: str
     ci_surgery_date: date | None
     ci_case: bool
+    patient_type: str
     created_at: datetime
 
 

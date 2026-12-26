@@ -56,6 +56,16 @@ def mark_existing_implant_cases() -> None:
             .values(ci_case=True)
             .execution_options(synchronize_session=False)
         )
+        # Patients from before the "one type per patient" rule: implant cases stay implant patients;
+        # the rest become hearing aid patients if they already have a hearing aid or a trial.
+        db.execute(update(Patient).where(Patient.patient_type == "", Patient.ci_case.is_(True)).values(patient_type="cochlear_implant").execution_options(synchronize_session=False))
+        with_aid = select(PatientDevice.patient_id).where(PatientDevice.device_type == "hearing_aid")
+        db.execute(
+            update(Patient)
+            .where(Patient.patient_type == "", or_(Patient.id.in_(with_aid), Patient.id.in_(select(Trial.patient_id))))
+            .values(patient_type="hearing_aid")
+            .execution_options(synchronize_session=False)
+        )
         db.commit()
 
 

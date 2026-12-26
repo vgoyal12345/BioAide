@@ -351,15 +351,15 @@ def test_change_history(client, admin):
     h = client.get(f"{base}/history", headers=admin).json()
     assert [(e["action"], e["section"]) for e in h] == [
         ("added", "Patient"), ("changed", "Patient details"), ("changed", "Surgery details"),
-        ("added", "Device"), ("changed", "Device"), ("added", "Trial"), ("changed", "Trial"),
+        ("added", "Patient type"), ("added", "Device"), ("changed", "Device"), ("added", "Trial"), ("changed", "Trial"),
         ("added", "Visit"), ("added", "Report"), ("deleted", "Report"),
     ]
     assert all(e["user_name"] == "Main Administrator" for e in h)
     assert {"field": "City", "old": "Delhi", "new": "Noida"} in h[1]["changes"]
     assert {"field": "Age", "old": "", "new": "40"} in h[1]["changes"] and len(h[1]["changes"]) == 2
     assert {"field": "Counselling done", "old": "No", "new": "Yes"} in h[2]["changes"]
-    assert h[4]["changes"] == [{"field": "Next service date", "old": "", "new": "15 Jan 2027"}]
-    assert {"field": "Result", "old": "", "new": "abandoned"} in h[6]["changes"]
+    assert h[5]["changes"] == [{"field": "Next service date", "old": "", "new": "15 Jan 2027"}]
+    assert {"field": "Result", "old": "", "new": "abandoned"} in h[7]["changes"]
     # The history is read-only: there is no way to change or remove an entry.
     assert client.put(f"{base}/history", headers=admin, json={}).status_code == 405
     assert client.delete(f"{base}/history", headers=admin).status_code == 405
@@ -711,22 +711,59 @@ def test_cochlear_implant_case(client, admin):
     assert client.post(f"{base}/devices/{i.json()['id']}/accessories", headers=admin, json={"name": "X"}).status_code == 400
     assert client.put(f"{base}/devices/{proc['id']}", headers=admin, json={"device_type": "hearing_aid"}).status_code == 400
 
-    # Hearing aid device and trial can also be picked from the Devices list.
-    d = client.post(f"{base}/devices", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": ha["id"], "serial_number": "HA-1"}).json()
-    assert d["model"] == "Phonak Audeo L90" and d["product_code"] == "PH-L90"
-    t = client.post(f"{base}/trials", headers=admin, json={"catalog_item_id": ha["id"], "start_date": "2026-12-01"}).json()
-    assert t["model"] == "Phonak Audeo L90" and t["catalog_item_id"] == ha["id"]
-    assert client.post(f"{base}/trials", headers=admin, json={"catalog_item_id": imp["id"], "start_date": "2026-12-01"}).status_code == 400
+    # An implant patient cannot also be given hearing aids or trials.
+    assert client.post(f"{base}/devices", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": ha["id"]}).status_code == 400
+    assert client.post(f"{base}/trials", headers=admin, json={"catalog_item_id": ha["id"], "start_date": "2026-12-01"}).status_code == 400
 
     detail = client.get(base, headers=admin).json()
     kinds = sorted(x["device_type"] for x in detail["devices"])
-    assert kinds == ["cochlear_implant", "hearing_aid", "processor", "processor", "processor"] and detail["ci_surgery_date"] == "2027-01-15"
+    assert detail["patient_type"] == "cochlear_implant"
+    assert kinds == ["cochlear_implant", "processor", "processor", "processor"] and detail["ci_surgery_date"] == "2027-01-15"
     assert len(detail["counsellings"]) == 1 and len(detail["counsellings"][0]["sessions"]) == 2
     sections = [(h["action"], h["section"]) for h in client.get(f"{base}/history", headers=admin).json()]
-    for expected in [("added", "Cochlear implant case"), ("added", "Counselling"), ("added", "Counselling session"), ("changed", "Counselling"),
-                     ("changed", "Surgery details"), ("added", "Implant"), ("added", "Processor"), ("added", "Accessory"), ("changed", "Accessory"), ("added", "Device")]:
+    for expected in [("added", "Patient type"), ("added", "Counselling"), ("added", "Counselling session"), ("changed", "Counselling"),
+                     ("changed", "Surgery details"), ("added", "Implant"), ("added", "Processor"), ("added", "Accessory"), ("changed", "Accessory")]:
         assert expected in sections, expected
-    assert sections.count(("added", "Cochlear implant case")) == 1
+    assert sections.count(("added", "Patient type")) == 1
+
+
+def test_patient_is_hearing_aid_or_implant(client, admin):
+    items = {i["model"]: i for i in client.get("/api/catalog", headers=admin).json()}
+    client.post("/api/users", headers=admin, json={"name": "Type Staff", "email": "type@clinic.example.com", "password": "type-pass-12", "modules": ["leads_patients"]})
+    staff = login(client, "type@clinic.example.com", "type-pass-12")
+
+    pid = client.post("/api/patients", headers=admin, json={"name": "Type Patient", "phone": "9666611111"}).json()["id"]
+    base = f"/api/patients/{pid}"
+    assert client.get(base, headers=staff).json()["patient_type"] == ""
+    assert client.post(f"{base}/type", headers=staff, json={"patient_type": "both"}).status_code == 422
+
+    # Staff make the first choice. After that the implant side is closed to them.
+    r = client.post(f"{base}/type", headers=staff, json={"patient_type": "hearing_aid"})
+    assert r.status_code == 200 and r.json()["patient_type"] == "hearing_aid" and r.json()["ci_case"] is False
+    assert client.post(f"{base}/type", headers=staff, json={"patient_type": "hearing_aid"}).status_code == 200  # same choice again: nothing happens
+    assert client.post(f"{base}/type", headers=staff, json={"patient_type": "cochlear_implant"}).status_code == 403
+    assert client.post(f"{base}/implant-case", headers=staff).status_code == 403
+    assert client.post(f"{base}/counsellings", headers=staff, json={"start_date": "2026-12-01"}).status_code == 400
+    assert client.post(f"{base}/devices", headers=staff, json={"device_type": "processor", "catalog_item_id": items["Nucleus 8"]["id"]}).status_code == 400
+    assert client.post(f"{base}/devices", headers=staff, json={"device_type": "hearing_aid", "model": "Aid 1"}).status_code == 201
+    assert client.post(f"{base}/trials", headers=staff, json={"model": "Aid 2", "start_date": "2026-12-01"}).status_code == 201
+    # Editing the patient's details does not touch the type.
+    full = client.get(base, headers=staff).json()
+    client.put(base, headers=staff, json={**full, "patient_type": "cochlear_implant", "city": "Delhi"})
+    assert client.get(base, headers=staff).json()["patient_type"] == "hearing_aid"
+
+    # Only the main administrator can change the choice. Earlier records stay on the patient.
+    r = client.post(f"{base}/type", headers=admin, json={"patient_type": "cochlear_implant"})
+    assert r.status_code == 200 and r.json()["patient_type"] == "cochlear_implant" and r.json()["ci_case"] is True and len(r.json()["devices"]) == 1
+    assert client.post(f"{base}/devices", headers=staff, json={"device_type": "hearing_aid", "model": "Aid 3"}).status_code == 400
+    assert client.post(f"{base}/counsellings", headers=staff, json={"start_date": "2026-12-01"}).status_code == 201
+    history = [(h["action"], h["section"], h["item"]) for h in client.get(f"{base}/history", headers=admin).json()]
+    assert ("added", "Patient type", "Hearing aid patient") in history and ("changed", "Patient type", "Cochlear implant patient") in history
+
+    # Adding a first hearing aid or trial to a patient with no type yet makes them a hearing aid patient.
+    other = client.post("/api/patients", headers=admin, json={"name": "Untyped Patient", "phone": "9666622222"}).json()["id"]
+    client.post(f"/api/patients/{other}/trials", headers=staff, json={"model": "Aid 4", "start_date": "2026-12-01"})
+    assert client.get(f"/api/patients/{other}", headers=staff).json()["patient_type"] == "hearing_aid"
 
 
 def test_export_includes_implant_data(client, admin):
@@ -746,25 +783,33 @@ def test_export_includes_implant_data(client, admin):
     assert any(i["Model"] == "Slimline coil" and "Nucleus 8" in i["Fits processor models"] for i in rows("Admin lists"))
     assert {d["Device type"] for d in rows("Devices")} >= {"Hearing aid", "Cochlear implant", "Processor"}
     implant_patient = [p for p in rows("Patients") if p["Name"] == "Implant Patient"][0]
-    assert implant_patient["Cochlear implant case"] == "Yes" and implant_patient["Device serial number"] == "HA-1"
+    assert implant_patient["Patient type"] == "Cochlear implant" and not implant_patient["Device serial number"]
+    assert {p["Patient type"] for p in rows("Patients")} >= {"Cochlear implant", "Hearing aid", "Not chosen"}
 
 
 def test_older_implant_patients_become_implant_cases():
     from app import main as app_main
     from app.db import SessionLocal
-    from app.models import Patient
+    from datetime import date
+
+    from app.models import Patient, Trial
 
     with SessionLocal() as db:
         db.add_all([
             Patient(patient_code="BA-OLDCI", name="Old Implant Patient", ci_hospital="Apollo", ci_case=False),
-            Patient(patient_code="BA-OLDHA", name="Old Hearing Aid Patient", ci_case=False),
+            Patient(patient_code="BA-OLDHA", name="Old Hearing Aid Patient", ci_case=False, trials=[Trial(model="Old trial", start_date=date(2026, 1, 1))]),
+            Patient(patient_code="BA-OLDNO", name="Old Undecided Patient", ci_case=False),
         ])
         db.commit()
     app_main.mark_existing_implant_cases()
     with SessionLocal() as db:
-        flags = {p.patient_code: p.ci_case for p in db.query(Patient).filter(Patient.patient_code.in_(["BA-OLDCI", "BA-OLDHA"]))}
-        assert flags == {"BA-OLDCI": True, "BA-OLDHA": False}
-        db.query(Patient).filter(Patient.patient_code.in_(["BA-OLDCI", "BA-OLDHA"])).delete(synchronize_session=False)
+        codes = ["BA-OLDCI", "BA-OLDHA", "BA-OLDNO"]
+        old = db.query(Patient).filter(Patient.patient_code.in_(codes)).all()
+        assert {p.patient_code: (p.ci_case, p.patient_type) for p in old} == {
+            "BA-OLDCI": (True, "cochlear_implant"), "BA-OLDHA": (False, "hearing_aid"), "BA-OLDNO": (False, ""),
+        }
+        for p in old:
+            db.delete(p)
         db.commit()
 
 

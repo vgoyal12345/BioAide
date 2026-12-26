@@ -183,6 +183,37 @@ def patient_history(patient_id: int, _: User = Depends(access), db: Session = De
 
 # ---- devices: hearing aids, implants and processors ----
 DEVICE_SECTION = {"hearing_aid": "Device", "cochlear_implant": "Implant", "processor": "Processor"}
+TYPE_NAME = {"": "Not chosen", "hearing_aid": "Hearing aid patient", "cochlear_implant": "Cochlear implant patient"}
+
+
+def _set_type(patient: Patient, new: str, user: User, db: Session) -> None:
+    """A patient is either a hearing aid patient or a cochlear implant patient. Any staff member
+    makes the first choice; after that only the main administrator can change it."""
+    if patient.patient_type == new:
+        return
+    if patient.patient_type and not user.is_main_admin:
+        raise HTTPException(403, f"This is a {TYPE_NAME[patient.patient_type].lower()}. Only the main administrator can change that.")
+    change = [{"field": "Patient type", "old": TYPE_NAME[patient.patient_type], "new": TYPE_NAME[new]}]
+    audit.record(db, patient.id, user, "changed" if patient.patient_type else "added", "Patient type", TYPE_NAME[new], change)
+    patient.patient_type = new
+    patient.ci_case = new == "cochlear_implant"
+
+
+def _hearing_aid_patient(patient: Patient, user: User, db: Session) -> None:
+    """Hearing aids and trials are only added to hearing aid patients. Adding the first one to a
+    patient whose type is not chosen yet makes them a hearing aid patient."""
+    if patient.patient_type == "cochlear_implant":
+        raise HTTPException(400, "This is a cochlear implant patient. Hearing aids and trials cannot be added.")
+    if patient.patient_type == "":
+        _set_type(patient, "hearing_aid", user, db)
+
+
+@router.post("/{patient_id}/type", response_model=schemas.PatientDetail)
+def choose_type(patient_id: int, body: schemas.PatientTypeIn, user: User = Depends(access), db: Session = Depends(get_db)):
+    patient = get_patient(patient_id, db)
+    _set_type(patient, body.patient_type, user, db)
+    db.commit()
+    return patient
 
 
 def _from_catalog(values: dict, kind: str, db: Session) -> dict:
@@ -204,7 +235,9 @@ def add_device(
     patient_id: int, body: schemas.DeviceIn, user: User = Depends(access), db: Session = Depends(get_db)
 ):
     patient = get_patient(patient_id, db)
-    if body.device_type != "hearing_aid" and not patient.ci_case:
+    if body.device_type == "hearing_aid":
+        _hearing_aid_patient(patient, user, db)
+    elif not patient.ci_case:
         raise HTTPException(400, "Add the cochlear implant case to this patient first")
     values = _from_catalog(body.model_dump(), CATALOG_KIND_FOR_DEVICE[body.device_type], db)
     device = PatientDevice(patient_id=patient_id, **values)
@@ -303,10 +336,8 @@ def add_implant_case(patient_id: int, user: User = Depends(access), db: Session 
     """Turn the patient into a cochlear implant case. Nothing is asked; the four sections
     (counselling, surgery, implants, processors) simply become available."""
     patient = get_patient(patient_id, db)
-    if not patient.ci_case:
-        patient.ci_case = True
-        audit.record(db, patient_id, user, "added", "Cochlear implant case")
-        db.commit()
+    _set_type(patient, "cochlear_implant", user, db)
+    db.commit()
     return patient
 
 
@@ -409,7 +440,7 @@ def _trial_values(body: schemas.TrialIn, db: Session) -> dict:
 def add_trial(
     patient_id: int, body: schemas.TrialIn, user: User = Depends(access), db: Session = Depends(get_db)
 ):
-    get_patient(patient_id, db)
+    _hearing_aid_patient(get_patient(patient_id, db), user, db)
     data = _trial_values(body, db)
     trial = Trial(patient_id=patient_id, **data)
     db.add(trial)

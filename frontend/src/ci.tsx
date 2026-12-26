@@ -64,26 +64,16 @@ const blankDevice = (device_type: string) => ({
 
 type Dialog = null | { kind: "counselling" | "session" | "surgery" | "implant" | "processor" | "accessory"; row?: any };
 
-export function ImplantCase({ p, base, reload, catalog }: { p: any; base: string; reload: () => void; catalog: CatalogItem[] }) {
+// `active` is true for a cochlear implant patient. For anyone else the sections are shown only if
+// earlier implant records exist, and then nothing new can be added.
+export function ImplantCase({ p, base, reload, catalog, active }: { p: any; base: string; reload: () => void; catalog: CatalogItem[]; active: boolean }) {
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [error, setError] = useState("");
   const close = () => setDialog(null);
   const save = (path: string, row: any, body: any) => (row ? api(`${path}/${row.id}`, { method: "PUT", body }) : api(path, { body })).then(reload);
 
-  if (!p.ci_case)
-    return (
-      <>
-        <div className="bar">
-          <h2>Cochlear implant case</h2>
-          <button className="secondary" onClick={() => api(`${base}/implant-case`, { method: "POST" }).then(reload).catch((e) => setError(e.message))}>Add</button>
-        </div>
-        {error && <p className="error">{error}</p>}
-        <p className="muted">Not a cochlear implant case. Press Add to open the counselling, surgery, implant and processor sections for this patient.</p>
-      </>
-    );
-
   const implants = p.devices.filter((d: any) => d.device_type === "cochlear_implant");
   const processors = p.devices.filter((d: any) => d.device_type === "processor");
+  if (!active && !implants.length && !processors.length && !p.counsellings.length && !p.ci_hospital && !p.ci_surgery_date) return null;
   const accessoryChoices = (proc: any, current?: number | null) =>
     catalog.filter((i) => i.kind === "accessory" && (i.active || i.id === current) && i.fits.some((f) => sameCode(catalog.find((c) => c.id === f)?.product_code, proc.product_code)));
   const deviceRow = (d: any, kind: "implant" | "processor") => (
@@ -101,12 +91,12 @@ export function ImplantCase({ p, base, reload, catalog }: { p: any; base: string
     <section className="implant-case" aria-label="Cochlear implant case">
       <div className="bar">
         <h2>Cochlear implant case</h2>
-        <span className="muted">Counselling, surgery, implants and processors for this patient</span>
+        <span className="muted">{active ? "Counselling, surgery, implants and processors for this patient" : "Earlier records. This is now a hearing aid patient, so nothing new can be added here."}</span>
       </div>
 
       <div className="bar sub-bar">
         <h3>1. Counselling</h3>
-        <button onClick={() => setDialog({ kind: "counselling" })}>Add counselling</button>
+        {active && <button onClick={() => setDialog({ kind: "counselling" })}>Add counselling</button>}
       </div>
       <table>
         <thead><tr><th>Started</th><th>Finished</th><th>Outcome</th><th>Notes</th><th></th></tr></thead>
@@ -126,7 +116,7 @@ export function ImplantCase({ p, base, reload, catalog }: { p: any; base: string
                     <div className="tunings-head">
                       <b>Sessions</b>
                       <span className="muted">{c.sessions.length === 0 ? "No sessions yet" : `${c.sessions.length} ${c.sessions.length === 1 ? "session" : "sessions"}`}</span>
-                      <button className="secondary small" onClick={() => setDialog({ kind: "session", row: { counselling: c } })}>Add session</button>
+                      {active && <button className="secondary small" onClick={() => setDialog({ kind: "session", row: { counselling: c } })}>Add session</button>}
                     </div>
                     {c.sessions.length > 0 && (
                       <ol>
@@ -161,7 +151,7 @@ export function ImplantCase({ p, base, reload, catalog }: { p: any; base: string
 
       <div className="bar sub-bar">
         <h3>3. Implants</h3>
-        <button onClick={() => setDialog({ kind: "implant" })}>Add implant</button>
+        {active && <button onClick={() => setDialog({ kind: "implant" })}>Add implant</button>}
       </div>
       <table>
         <thead><tr><th>Implant</th><th>Serial number</th><th>Implanted</th><th>Warranty until</th><th>Next service</th><th></th></tr></thead>
@@ -173,7 +163,7 @@ export function ImplantCase({ p, base, reload, catalog }: { p: any; base: string
 
       <div className="bar sub-bar">
         <h3>4. Processors</h3>
-        <button onClick={() => setDialog({ kind: "processor" })}>Add processor</button>
+        {active && <button onClick={() => setDialog({ kind: "processor" })}>Add processor</button>}
       </div>
       <table>
         <thead><tr><th>Processor</th><th>Serial number</th><th>Given</th><th>Warranty until</th><th>Next service</th><th></th></tr></thead>
@@ -187,7 +177,7 @@ export function ImplantCase({ p, base, reload, catalog }: { p: any; base: string
                     <div className="tunings-head">
                       <b>Accessories</b>
                       <span className="muted">{d.accessories.length === 0 ? "None yet" : `${d.accessories.length} recorded`}</span>
-                      <button className="secondary small" onClick={() => setDialog({ kind: "accessory", row: { processor: d } })}>Add accessory</button>
+                      {active && <button className="secondary small" onClick={() => setDialog({ kind: "accessory", row: { processor: d } })}>Add accessory</button>}
                     </div>
                     {d.accessories.length > 0 && (
                       <ol>

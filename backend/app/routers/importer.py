@@ -271,6 +271,7 @@ async def import_patients(
                 db.flush()
                 audit.record(db, patient.id, user, "added", "Patient", "Imported from a file", audit.filled(values))
                 if device:
+                    patient.patient_type = "hearing_aid"
                     db.add(PatientDevice(patient_id=patient.id, **device))
                     audit.record(db, patient.id, user, "added", "Device", "Imported from a file", audit.filled(device))
                 entry.update(status="imported", detail=patient.patient_code)

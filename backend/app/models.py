@@ -102,6 +102,9 @@ class Patient(Base):
     ci_surgery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     # True once "Add" is pressed under Cochlear implant case; opens the four implant sections.
     ci_case: Mapped[bool] = mapped_column(Boolean, default=False)
+    # "" until staff choose; then "hearing_aid" or "cochlear_implant". A patient is one or the other,
+    # and only the main administrator can change the choice afterwards. ci_case follows this field.
+    patient_type: Mapped[str] = mapped_column(String(20), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     # A deleted patient is never removed from the database. It is only marked here and then
     # left out of every screen, list, search, count and duplicate check.

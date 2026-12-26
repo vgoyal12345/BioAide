@@ -145,6 +145,22 @@ export function PatientDetail() {
   };
   const items = catalog || [];
   const hearingAids = p.devices.filter((d: any) => d.device_type === "hearing_aid");
+  const isAid = p.patient_type === "hearing_aid";
+  const isImplant = p.patient_type === "cochlear_implant";
+  const TYPE_NAME: Record<string, string> = { hearing_aid: "Hearing aid patient", cochlear_implant: "Cochlear implant patient" };
+  const chooseType = (t: string) => {
+    if (p.patient_type && !window.confirm(`Change ${p.name} from a ${TYPE_NAME[p.patient_type].toLowerCase()} to a ${TYPE_NAME[t].toLowerCase()}?\n\nThe earlier records stay on the patient, but nothing new can be added to them.`)) return;
+    setMessage("");
+    api(`${base}/type`, { body: { patient_type: t } }).then(reload).catch((e) => setMessage(e.message));
+  };
+  // Before the choice: both buttons work. After it: the chosen type is shown, and the other button
+  // is switched off for everyone except the main administrator.
+  const typeButton = (t: string, text: string) => {
+    if (!p.patient_type) return <button onClick={() => chooseType(t)}>{text}</button>;
+    if (p.patient_type === t) return <span className="tag chosen">{TYPE_NAME[t]}</span>;
+    if (user.is_main_admin) return <button className="secondary" onClick={() => chooseType(t)}>Change to {TYPE_NAME[t].toLowerCase()}</button>;
+    return <button disabled title="Only the main administrator can change the patient type">{text}</button>;
+  };
   const aidPicker = (current?: number | null) => modelPicker(items, "hearing_aid", current, "Hearing aid model (from the Devices list)");
   const remind = (d: any) =>
     window.open(
@@ -180,11 +196,21 @@ export function PatientDetail() {
       </dl>
       {p.notes && <p className="notes">{p.notes}</p>}
 
-      <ImplantCase p={p} base={base} reload={reload} catalog={catalog || []} />
+      <div className="bar">
+        <h2>Patient type</h2>
+        <div className="type-choice">{typeButton("hearing_aid", "Add hearing aid")} {typeButton("cochlear_implant", "Add cochlear implant")}</div>
+      </div>
+      <p className="muted">
+        {!p.patient_type && "Press one of the two buttons. A patient is either a hearing aid patient or a cochlear implant patient. "}
+        {user.is_main_admin ? "Once chosen, only you (the main administrator) can change it." : "Once chosen, only the main administrator can change it."}
+      </p>
 
+      <ImplantCase p={p} base={base} reload={reload} catalog={catalog || []} active={isImplant} />
+
+      {(isAid || hearingAids.length > 0) && <>
       <div className="bar">
         <h2>Hearing aids</h2>
-        <button onClick={() => setDialog({ kind: "device" })}>Add hearing aid</button>
+        {isAid ? <button onClick={() => setDialog({ kind: "device" })}>Add hearing aid</button> : <span className="muted">Earlier records. This is now a cochlear implant patient.</span>}
       </div>
       <table>
         <thead><tr><th>Device</th><th>Serial number</th><th>Fitted</th><th>Warranty until</th><th>Next service</th><th></th></tr></thead>
@@ -205,10 +231,12 @@ export function PatientDetail() {
           {hearingAids.length === 0 && <tr><td colSpan={6}>No hearing aids recorded.</td></tr>}
         </tbody>
       </table>
+      </>}
 
+      {(isAid || p.trials.length > 0) && <>
       <div className="bar">
         <h2>Trials</h2>
-        <button onClick={() => setDialog({ kind: "trial" })}>Add trial</button>
+        {isAid && <button onClick={() => setDialog({ kind: "trial" })}>Add trial</button>}
       </div>
       <table>
         <thead><tr><th>Device on trial</th><th>Serial number</th><th>Started</th><th>Finished</th><th>Result</th><th>Notes</th><th></th></tr></thead>
@@ -230,7 +258,7 @@ export function PatientDetail() {
                     <div className="tunings-head">
                       <b>Fine tuning</b>
                       <span className="muted">{t.fine_tunings.length === 0 ? "No sessions yet" : `${t.fine_tunings.length} ${t.fine_tunings.length === 1 ? "session" : "sessions"}`}</span>
-                      <button className="secondary small" onClick={() => setDialog({ kind: "tuning", row: { trial: t } })}>Add fine tuning</button>
+                      {isAid && <button className="secondary small" onClick={() => setDialog({ kind: "tuning", row: { trial: t } })}>Add fine tuning</button>}
                     </div>
                     {t.fine_tunings.length > 0 && (
                       <ol>
@@ -252,6 +280,7 @@ export function PatientDetail() {
           {p.trials.length === 0 && <tr><td colSpan={7}>No trials recorded.</td></tr>}
         </tbody>
       </table>
+      </>}
 
       <div className="bar">
         <h2>Visits</h2>
