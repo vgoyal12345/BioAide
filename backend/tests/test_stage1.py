@@ -624,6 +624,10 @@ def test_admin_lists(client, admin):
     # The same model cannot be entered twice in a list; an accessory only links to processors.
     assert add(kind="processor", manufacturer="cochlear", model="nucleus  8").status_code == 409
     assert add(kind="accessory", model="Bad link", fits=[imp["id"]]).status_code == 400
+    # Accessories hang off a processor's product code: a processor must have its own, and an accessory at least one link.
+    assert add(kind="processor", manufacturer="Cochlear", model="No code").status_code == 400
+    assert add(kind="processor", manufacturer="Cochlear", model="Same code", product_code="cp1110").status_code == 409
+    assert add(kind="accessory", model="Linked to nothing").status_code == 400
     assert add(kind="implant", model="Has fits", fits=[p1["id"]]).status_code == 400
     assert add(kind="spare", model="X").status_code == 422
 
@@ -694,6 +698,13 @@ def test_cochlear_implant_case(client, admin):
     assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"catalog_item_id": only_p1["id"]}).status_code == 400
     assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"catalog_item_id": ha["id"]}).status_code == 400
     assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={}).status_code == 400
+    assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"name": "Typed by hand"}).status_code == 400
+    # A processor typed by hand is matched on its product code; without one it takes no accessories.
+    typed = client.post(f"{base}/devices", headers=admin, json={"device_type": "processor", "model": "Typed N8", "product_code": "cp1110"}).json()
+    assert client.post(f"{base}/devices/{typed['id']}/accessories", headers=admin, json={"catalog_item_id": only_p1["id"]}).status_code == 201
+    assert client.post(f"{base}/devices/{typed['id']}/accessories", headers=admin, json={"catalog_item_id": acc["id"]}).status_code == 201
+    blank = client.post(f"{base}/devices", headers=admin, json={"device_type": "processor", "model": "No code"}).json()
+    assert client.post(f"{base}/devices/{blank['id']}/accessories", headers=admin, json={"catalog_item_id": acc["id"]}).status_code == 400
     r = client.put(f"{base}/devices/{proc['id']}/accessories/{a['id']}", headers=admin, json={"catalog_item_id": acc["id"], "given_on": "2027-02-01", "quantity": 3})
     assert r.json()["accessories"][0]["quantity"] == 3
     # Implants and hearing aids do not take accessories.
@@ -709,7 +720,7 @@ def test_cochlear_implant_case(client, admin):
 
     detail = client.get(base, headers=admin).json()
     kinds = sorted(x["device_type"] for x in detail["devices"])
-    assert kinds == ["cochlear_implant", "hearing_aid", "processor"] and detail["ci_surgery_date"] == "2027-01-15"
+    assert kinds == ["cochlear_implant", "hearing_aid", "processor", "processor", "processor"] and detail["ci_surgery_date"] == "2027-01-15"
     assert len(detail["counsellings"]) == 1 and len(detail["counsellings"][0]["sessions"]) == 2
     sections = [(h["action"], h["section"]) for h in client.get(f"{base}/history", headers=admin).json()]
     for expected in [("added", "Cochlear implant case"), ("added", "Counselling"), ("added", "Counselling session"), ("changed", "Counselling"),

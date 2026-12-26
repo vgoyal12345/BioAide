@@ -241,16 +241,17 @@ def _accessory_values(device: PatientDevice, body: schemas.AccessoryIn, db: Sess
     if device.device_type != "processor":
         raise HTTPException(400, "Only a processor can have accessories")
     values = body.model_dump()
-    if body.catalog_item_id is not None:
-        item = db.get(CatalogItem, body.catalog_item_id)
-        if item is None or item.kind != "accessory":
-            raise HTTPException(400, "Pick the accessory from the Accessories list")
-        # When the processor came from the admin list, the accessory must be one that fits it.
-        if device.catalog_item_id is not None and device.catalog_item_id not in [f.id for f in item.fits]:
-            raise HTTPException(400, "This accessory is not listed for this processor model")
-        values["name"] = values["name"] or " ".join(x for x in [item.manufacturer, item.model] if x)
-    if not values["name"]:
-        raise HTTPException(400, "Choose an accessory or type its name")
+    item = db.get(CatalogItem, body.catalog_item_id) if body.catalog_item_id is not None else None
+    if item is None or item.kind != "accessory":
+        raise HTTPException(400, "Pick the accessory from the Accessories list")
+    # An accessory is strictly tied to processor product codes: it can only go on a processor
+    # whose product code is one it is linked to in the admin list.
+    code = device.product_code.strip().lower()
+    if not code:
+        raise HTTPException(400, "Enter this processor's product code first; accessories are matched to it")
+    if code not in [f.product_code.strip().lower() for f in item.fits]:
+        raise HTTPException(400, f"This accessory is not linked to processor product code {device.product_code}")
+    values["name"] = " ".join(x for x in [item.manufacturer, item.model] if x)
     return values
 
 

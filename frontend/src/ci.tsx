@@ -7,6 +7,8 @@ import { CatalogItem, itemName } from "./lists";
 
 const OUTCOME: Record<string, string> = { "": "In progress", going_ahead: "Going ahead with implant", not_going_ahead: "Not going ahead" };
 const OUTCOME_TAG: Record<string, string> = { "": "trial-active", going_ahead: "trial-bought", not_going_ahead: "trial-abandoned" };
+// Accessories are matched to a processor on its product code, ignoring capitals and spaces around it.
+const sameCode = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 const EARS = opts(["", "left", "right", "both"]);
 
 const counsellingFields: FieldDef[] = [
@@ -83,7 +85,7 @@ export function ImplantCase({ p, base, reload, catalog }: { p: any; base: string
   const implants = p.devices.filter((d: any) => d.device_type === "cochlear_implant");
   const processors = p.devices.filter((d: any) => d.device_type === "processor");
   const accessoryChoices = (proc: any, current?: number | null) =>
-    catalog.filter((i) => i.kind === "accessory" && (i.active || i.id === current) && (proc.catalog_item_id == null || i.fits.includes(proc.catalog_item_id)));
+    catalog.filter((i) => i.kind === "accessory" && (i.active || i.id === current) && i.fits.some((f) => sameCode(catalog.find((c) => c.id === f)?.product_code, proc.product_code)));
   const deviceRow = (d: any, kind: "implant" | "processor") => (
     <>
       <td>{[d.model || label(d.device_type), d.ear].filter(Boolean).join(" · ")}{d.product_code && <div className="muted">Product code {d.product_code}</div>}</td>
@@ -238,19 +240,32 @@ export function ImplantCase({ p, base, reload, catalog }: { p: any; base: string
         const proc = dialog.row.processor;
         const acc = dialog.row.accessory;
         const choices = accessoryChoices(proc, acc?.catalog_item_id);
+        if (choices.length === 0)
+          return (
+            <div className="overlay" role="dialog" aria-modal="true" aria-label="Add accessory">
+              <div className="dialog">
+                <h2>No accessories for this processor</h2>
+                <p>
+                  {proc.product_code
+                    ? `No accessory in the Accessories list is linked to processor product code ${proc.product_code}. The main administrator can link one under Admin lists.`
+                    : "This processor has no product code. Edit the processor and enter its product code first; accessories are matched to that code."}
+                </p>
+                <div className="actions"><button type="button" onClick={close}>Close</button></div>
+              </div>
+            </div>
+          );
         const defs: FieldDef[] = [
           {
-            name: "catalog_item_id", label: `Accessory for ${proc.model || "this processor"}`, type: "select", wide: true,
-            options: [{ value: "", label: choices.length ? "Not in the list (type the name below)" : "No accessories are listed for this processor model (type the name below)" }, ...choices.map((i) => ({ value: String(i.id), label: itemName(i) }))],
+            name: "catalog_item_id", label: `Accessory for processor product code ${proc.product_code}`, type: "select", wide: true, required: true,
+            options: [{ value: "", label: "Choose an accessory" }, ...choices.map((i) => ({ value: String(i.id), label: itemName(i) + (i.product_code ? ` (${i.product_code})` : "") }))],
           },
-          { name: "name", label: "Accessory name" },
           { name: "quantity", label: "Quantity", type: "number" },
           { name: "given_on", label: "Date given", type: "date" },
           { name: "notes", label: "Notes", type: "textarea", wide: true },
         ];
         return (
           <FormDialog title={acc ? "Edit accessory" : "Add accessory"} defs={defs} onClose={close}
-            initial={acc || { catalog_item_id: null, name: "", quantity: 1, given_on: today(), notes: "" }} adjust={fillFromList(catalog, "name")}
+            initial={acc || { catalog_item_id: null, name: "", quantity: 1, given_on: today(), notes: "" }}
             onSave={(v) => save(`${base}/devices/${proc.id}/accessories`, acc, { ...withListId(v), quantity: v.quantity || 1 })} />
         );
       })()}

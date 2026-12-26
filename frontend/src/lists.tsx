@@ -11,8 +11,8 @@ export type CatalogItem = {
 const LISTS: { kind: string; title: string; one: string; hint: string }[] = [
   { kind: "hearing_aid", title: "Devices", one: "device", hint: "Hearing aid models. Staff pick from this list in Add device and Add trial." },
   { kind: "implant", title: "Implants", one: "implant", hint: "Cochlear implant models. Staff pick from this list when adding an implant to a patient." },
-  { kind: "processor", title: "Processors", one: "processor", hint: "Sound processor models. Staff pick from this list when adding a processor to a patient." },
-  { kind: "accessory", title: "Accessories", one: "accessory", hint: "Accessories, each linked to the processor models it works with. Staff are only offered the accessories linked to the patient's processor model." },
+  { kind: "processor", title: "Processors", one: "processor", hint: "Sound processor models. Each needs its own product code, because accessories are linked to that code." },
+  { kind: "accessory", title: "Accessories", one: "accessory", hint: "Each accessory is linked to one or more processor product codes. It can only be given with a processor that has one of those codes." },
 ];
 
 // "Cochlear Nucleus 8": how a model is shown in pick lists and on the patient record.
@@ -45,7 +45,7 @@ export function AdminLists() {
         <thead>
           <tr>
             <th>Manufacturer</th><th>Model</th><th>Product code</th>
-            {kind === "accessory" && <th>Works with</th>}
+            {kind === "accessory" && <th>Linked to processor</th>}
             <th>Notes</th><th>Status</th><th></th>
           </tr>
         </thead>
@@ -55,7 +55,7 @@ export function AdminLists() {
               <td>{i.manufacturer || "—"}</td>
               <td>{i.model}</td>
               <td>{i.product_code || "—"}</td>
-              {kind === "accessory" && <td>{i.fits.map((f) => modelOf(f)?.model).filter(Boolean).join(", ") || <span className="overdue">No processor linked</span>}</td>}
+              {kind === "accessory" && <td>{i.fits.map((f) => modelOf(f)).filter(Boolean).map((m) => `${m!.product_code} (${m!.model})`).join(", ") || <span className="overdue">No processor linked</span>}</td>}
               <td>{i.notes}</td>
               <td>{i.active ? "In use" : "Retired"}</td>
               <td className="right"><button className="secondary small" onClick={() => setEditing(i)}>Edit</button></td>
@@ -84,6 +84,7 @@ function ItemForm({ item, one, processors, onClose, onDone }: { item: any; one: 
         onSubmit={async (e) => {
           e.preventDefault();
           setError("");
+          if (v.kind === "accessory" && v.fits.length === 0) return setError("Tick at least one processor product code.");
           setBusy(true);
           const body = { kind: v.kind, manufacturer: v.manufacturer, model: v.model, product_code: v.product_code, notes: v.notes, active: v.active, fits: v.kind === "accessory" ? v.fits : [] };
           try {
@@ -101,17 +102,17 @@ function ItemForm({ item, one, processors, onClose, onDone }: { item: any; one: 
         <div className="grid">
           <label htmlFor="c-manufacturer"><span>Manufacturer</span><input id="c-manufacturer" value={v.manufacturer} onChange={(e) => setV({ ...v, manufacturer: e.target.value })} placeholder="e.g. Cochlear, Phonak" /></label>
           <label htmlFor="c-model"><span>Model *</span><input id="c-model" value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} required /></label>
-          <label htmlFor="c-code"><span>Product code</span><input id="c-code" value={v.product_code} onChange={(e) => setV({ ...v, product_code: e.target.value })} /></label>
+          <label htmlFor="c-code"><span>Product code{v.kind === "processor" && " *"}</span><input id="c-code" value={v.product_code} onChange={(e) => setV({ ...v, product_code: e.target.value })} required={v.kind === "processor"} /></label>
           <label htmlFor="c-notes" className="wide"><span>Notes</span><textarea id="c-notes" rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} /></label>
         </div>
         {v.kind === "accessory" && (
           <fieldset>
-            <legend>Processor models this accessory works with</legend>
+            <legend>Processor product codes this accessory is linked to (at least one) *</legend>
             {offered.length === 0 && <p className="muted">Add the processor models to the Processors list first, then link them here.</p>}
             {offered.map((p) => (
               <label key={p.id} className="check">
                 <input type="checkbox" checked={v.fits.includes(p.id)} onChange={() => toggle(p.id)} />
-                <span>{itemName(p)}{!p.active && " (retired)"}</span>
+                <span><b>{p.product_code}</b> · {itemName(p)}{!p.active && " (retired)"}</span>
               </label>
             ))}
           </fieldset>

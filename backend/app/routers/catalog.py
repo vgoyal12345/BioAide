@@ -43,8 +43,22 @@ def _apply(item: CatalogItem, body: schemas.CatalogIn, db: Session) -> None:
     )
     if clash:
         raise HTTPException(409, "This model is already in the list")
+    code = body.product_code.strip()
+    if body.kind == "processor":
+        # Accessories are tied to a processor by its product code, so every processor needs one of its own.
+        if not code:
+            raise HTTPException(400, "A processor needs a product code, because accessories are linked to it")
+        same_code = db.scalar(
+            select(CatalogItem.id).where(
+                CatalogItem.kind == "processor", func.lower(CatalogItem.product_code) == code.lower(), CatalogItem.id != (item.id or 0)
+            )
+        )
+        if same_code:
+            raise HTTPException(409, "Another processor already has this product code")
     fits: list[CatalogItem] = []
     if body.kind == "accessory":
+        if not body.fits:
+            raise HTTPException(400, "Link the accessory to at least one processor product code")
         fits = list(db.scalars(select(CatalogItem).where(CatalogItem.id.in_(body.fits or [0]))))
         if len(fits) != len(set(body.fits)) or any(f.kind != "processor" for f in fits):
             raise HTTPException(400, "An accessory can only be linked to processor models from the Processors list")
@@ -53,7 +67,7 @@ def _apply(item: CatalogItem, body: schemas.CatalogIn, db: Session) -> None:
     item.kind = body.kind
     item.manufacturer = body.manufacturer.strip()
     item.model = model
-    item.product_code = body.product_code.strip()
+    item.product_code = code
     item.notes = body.notes
     item.active = body.active
     item.fits = fits
