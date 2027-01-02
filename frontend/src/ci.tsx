@@ -237,7 +237,7 @@ export function ImplantCase({ p, base, reload, catalog, active }: { p: any; base
                 <h2>No accessories for this processor</h2>
                 <p>
                   {proc.product_code
-                    ? `No accessory in the Accessories list is linked to processor product code ${proc.product_code}. The main administrator can link one under Admin lists.`
+                    ? `No accessory in the Processor accessories list is linked to processor product code ${proc.product_code}. The main administrator can link one under Admin lists.`
                     : "This processor has no product code. Edit the processor and enter its product code first; accessories are matched to that code."}
                 </p>
                 <div className="actions"><button type="button" onClick={close}>Close</button></div>

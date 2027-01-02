@@ -11,7 +11,7 @@ Sex = Literal["", "male", "female", "other"]
 LeadStatus = Literal["new", "in_follow_up", "converted", "closed"]
 Method = Literal["whatsapp", "email", "call", "visit"]
 DeviceType = Literal["hearing_aid", "cochlear_implant", "processor", "charger_accessory"]
-CatalogKind = Literal["hearing_aid", "implant", "processor", "accessory"]
+CatalogKind = Literal["hearing_aid", "implant", "processor", "accessory", "charger_accessory"]
 
 
 class ORM(BaseModel):

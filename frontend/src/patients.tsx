@@ -400,9 +400,9 @@ export function PatientDetail() {
       )}
       {dialog?.kind === "charger" && (
         <FormDialog title={dialog.row ? "Edit charger/accessory" : "Add charger/accessory"} onClose={close}
-          defs={deviceFields.map((f) => (f.name === "fitted_on" ? { ...f, label: "Date given or sold" } : f.name === "serial_number" ? { ...f, label: "Serial number" } : f))}
-          initial={dialog.row || { ...blankDevice, device_type: "charger_accessory" }}
-          onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: { ...v, catalog_item_id: null } }) : api(`${base}/devices`, { body: { ...v, catalog_item_id: null } })).then(reload)} />
+          defs={[modelPicker(items, "charger_accessory", dialog.row?.catalog_item_id, "Charger/accessory (from the Chargers/Accessories list)"), ...deviceFields.map((f) => (f.name === "fitted_on" ? { ...f, label: "Date given or sold" } : f.name === "serial_number" ? { ...f, label: "Serial number" } : f))]}
+          initial={dialog.row || { ...blankDevice, device_type: "charger_accessory" }} adjust={fillFromList(items)}
+          onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: withListId(v) }) : api(`${base}/devices`, { body: withListId(v) })).then(reload)} />
       )}
       {dialog?.kind === "trial" && (
         <FormDialog title={dialog.row ? "Trial" : "Add trial"} defs={[aidPicker(dialog.row?.catalog_item_id), ...trialFields]} adjust={fillFromList(items)} initial={dialog.row || { device_type: "hearing_aid", catalog_item_id: null, model: "", product_code: "", bar_code: "", serial_number: "", ear: "", device: "", start_date: today(), end_date: null, result: "", notes: "" }} onClose={close}

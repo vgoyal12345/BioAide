@@ -122,11 +122,7 @@ def _device_name(d) -> str:
 
 
 def _device_values(body: schemas.DeviceIn, db: Session) -> dict:
-    """Chargers/Accessories are typed by hand; the other kinds may be picked from their admin list."""
-    if body.device_type == "charger_accessory":
-        if body.catalog_item_id is not None:
-            raise HTTPException(400, "Chargers/Accessories are not picked from an admin list")
-        return body.model_dump()
+    """Each kind of device may be picked from its own admin list."""
     return _from_catalog(body.model_dump(), CATALOG_KIND_FOR_DEVICE[body.device_type], db)
 
 
@@ -291,7 +287,7 @@ def _accessory_values(device: PatientDevice, body: schemas.AccessoryIn, db: Sess
     values = body.model_dump()
     item = db.get(CatalogItem, body.catalog_item_id) if body.catalog_item_id is not None else None
     if item is None or item.kind != "accessory":
-        raise HTTPException(400, "Pick the accessory from the Accessories list")
+        raise HTTPException(400, "Pick the accessory from the Processor accessories list")
     # An accessory is strictly tied to processor product codes: it can only go on a processor
     # whose product code is one it is linked to in the admin list.
     code = device.product_code.strip().lower()

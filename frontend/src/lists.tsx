@@ -12,7 +12,8 @@ const LISTS: { kind: string; title: string; one: string; hint: string }[] = [
   { kind: "hearing_aid", title: "Devices", one: "device", hint: "Hearing aid models. Staff pick from this list in Add device and Add trial." },
   { kind: "implant", title: "Implants", one: "implant", hint: "Cochlear implant models. Staff pick from this list when adding an implant to a patient." },
   { kind: "processor", title: "Processors", one: "processor", hint: "Sound processor models. Each needs its own product code, because accessories are linked to that code." },
-  { kind: "accessory", title: "Accessories", one: "accessory", hint: "Each accessory is linked to one or more processor product codes. It can only be given with a processor that has one of those codes." },
+  { kind: "accessory", title: "Processor accessories", one: "processor accessory", hint: "Each accessory is linked to one or more processor product codes. It can only be given with a processor that has one of those codes." },
+  { kind: "charger_accessory", title: "Chargers/Accessories", one: "charger/accessory", hint: "Chargers and general accessories. Staff pick from this list in the Chargers/Accessories section of any patient." },
 ];
 
 // "Cochlear Nucleus 8": how a model is shown in pick lists and on the patient record.

@@ -854,11 +854,18 @@ def test_chargers_and_accessories_list(client, admin):
     did = r.json()["id"]
     r = client.put(f"{base}/devices/{did}", headers=admin, json={**item, "serial_number": "CHG-78"})
     assert r.status_code == 200 and r.json()["serial_number"] == "CHG-78"
-    # It keeps its kind, takes no processor accessories and is not picked from an admin list.
+    # It keeps its kind, takes no processor accessories, and is picked only from its own admin list.
     assert client.put(f"{base}/devices/{did}", headers=admin, json={**item, "device_type": "hearing_aid"}).status_code == 400
     assert client.post(f"{base}/devices/{did}/accessories", headers=admin, json={"name": "X"}).status_code == 400
     ha = [i for i in client.get("/api/catalog", headers=admin).json() if i["kind"] == "hearing_aid"][0]
     assert client.post(f"{base}/devices", headers=admin, json={**item, "catalog_item_id": ha["id"]}).status_code == 400
+    listed = client.post("/api/catalog", headers=admin, json={"kind": "charger_accessory", "manufacturer": "Phonak", "model": "Charger Case Combi", "product_code": "CCC-2"})
+    assert listed.status_code == 201, listed.text
+    assert client.post("/api/catalog", headers=admin, json={"kind": "charger_accessory", "model": "Has fits", "fits": [1]}).status_code == 400
+    r = client.post(f"{base}/devices", headers=admin, json={"device_type": "charger_accessory", "catalog_item_id": listed.json()["id"], "serial_number": "CHG-90"})
+    assert r.status_code == 201 and (r.json()["model"], r.json()["product_code"]) == ("Phonak Charger Case Combi", "CCC-2")
+    # A charger/accessory from this list is not a processor accessory, and the other lists do not accept it.
+    assert client.post(f"{base}/devices", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": listed.json()["id"]}).status_code == 400
     history = [(h["action"], h["section"]) for h in client.get(f"{base}/history", headers=admin).json()]
     assert ("added", "Charger/Accessory") in history and ("changed", "Charger/Accessory") in history
     # Found by serial number in the patient search, and listed in the export.
