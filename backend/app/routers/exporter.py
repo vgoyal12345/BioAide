@@ -30,6 +30,8 @@ def words(value: str) -> str:
     """Stored codes such as hearing_aid or walk_in, as staff read them."""
     if value == "ci_accessories":
         return "CI accessories"
+    if value == "pro_accessory":
+        return "ProAccessory"
     if value == "charger_accessory":
         return "Charger/Accessory"
     return (value or "").replace("_", " ").capitalize()
@@ -118,9 +120,9 @@ def build_workbook(db: Session):
         for p in patients for d in sorted(p.devices, key=lambda d: d.id)
     ])
 
-    add_sheet(book, "Processor accessories", ["Patient ID", "Patient name", "Processor", "Processor serial number", "Accessory", "Quantity", "Date given", "Notes"], [
+    add_sheet(book, "ProAccessories", ["Patient ID", "Patient name", "Processor", "Processor serial number", "ProAccessory", "Quantity", "Date given", "Notes"], [
         [p.patient_code, p.name, d.model, d.serial_number, a.name, a.quantity, a.given_on, a.notes]
-        for p in patients for d in sorted(p.devices, key=lambda d: d.id) for a in d.accessories
+        for p in patients for d in sorted(p.devices, key=lambda d: d.id) for a in d.pro_accessories
     ])
 
     counsellings = [(p, c) for p in patients for c in sorted(p.counsellings, key=lambda c: c.id)]

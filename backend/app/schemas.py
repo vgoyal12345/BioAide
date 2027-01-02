@@ -11,7 +11,7 @@ Sex = Literal["", "male", "female", "other"]
 LeadStatus = Literal["new", "in_follow_up", "converted", "closed"]
 Method = Literal["whatsapp", "email", "call", "visit"]
 DeviceType = Literal["hearing_aid", "cochlear_implant", "processor", "charger_accessory"]
-CatalogKind = Literal["hearing_aid", "implant", "processor", "accessory", "charger_accessory"]
+CatalogKind = Literal["hearing_aid", "implant", "processor", "pro_accessory", "charger_accessory"]
 
 
 class ORM(BaseModel):
@@ -181,7 +181,7 @@ class PatientTypeIn(BaseModel):
     patient_type: Literal["hearing_aid", "cochlear_implant", "other"]
 
 
-class AccessoryIn(BaseModel):
+class ProAccessoryIn(BaseModel):
     catalog_item_id: int | None = None
     name: str = Field(default="", max_length=200)
     given_on: date | None = None
@@ -189,7 +189,7 @@ class AccessoryIn(BaseModel):
     notes: str = ""
 
 
-class AccessoryOut(ORM, AccessoryIn):
+class ProAccessoryOut(ORM, ProAccessoryIn):
     id: int
 
 
@@ -197,7 +197,7 @@ class DeviceOut(ORM, DeviceIn):
     id: int
     device_type: str
     ear: str
-    accessories: list[AccessoryOut] = []
+    pro_accessories: list[ProAccessoryOut] = []
 
 
 class CatalogIn(BaseModel):
@@ -207,7 +207,7 @@ class CatalogIn(BaseModel):
     product_code: str = Field(default="", max_length=80)
     notes: str = ""
     active: bool = True
-    fits: list[int] = []  # accessories only: ids of the processor models it fits
+    fits: list[int] = []  # ProAccessories only: ids of the processor models it fits
 
 
 class CatalogOut(ORM):

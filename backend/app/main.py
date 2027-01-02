@@ -43,6 +43,27 @@ def add_missing_columns() -> None:
                 conn.execute(text(ddl))
 
 
+def rename_to_pro_accessories() -> None:
+    """Processor accessories are called ProAccessories everywhere, so that they are never confused
+    with the general Chargers/Accessories list. A database from before that name keeps its data:
+    its tables, column and stored labels are renamed here. Runs before the tables are created."""
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for old, new in (("device_accessories", "pro_accessories"), ("catalog_fits", "pro_accessory_fits")):
+            if old in tables and new not in tables:
+                conn.execute(text(f'ALTER TABLE "{old}" RENAME TO "{new}"'))
+                tables = (tables - {old}) | {new}
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        if "pro_accessory_fits" in tables and "accessory_id" in {c["name"] for c in inspector.get_columns("pro_accessory_fits")}:
+            conn.execute(text('ALTER TABLE "pro_accessory_fits" RENAME COLUMN "accessory_id" TO "pro_accessory_id"'))
+        if "catalog_items" in tables:
+            conn.execute(text("UPDATE catalog_items SET kind = 'pro_accessory' WHERE kind = 'accessory'"))
+        if "change_log" in tables:
+            conn.execute(text("UPDATE change_log SET section = 'ProAccessory' WHERE section = 'Accessory'"))
+
+
 def mark_existing_implant_cases() -> None:
     """Patients who had implant details before the implant case flag existed count as implant cases."""
     with SessionLocal() as db:
@@ -91,6 +112,7 @@ async def lifespan(_: FastAPI):
     if not settings.database_url.startswith("sqlite"):
         if len(settings.secret_key) < 32 or settings.admin_password == "change-me-now":
             raise RuntimeError("Set SECRET_KEY (32+ characters) and ADMIN_PASSWORD before starting")
+    rename_to_pro_accessories()
     Base.metadata.create_all(engine)
     add_missing_columns()
     mark_existing_implant_cases()

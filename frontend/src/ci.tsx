@@ -1,5 +1,5 @@
 // The four cochlear implant sections of a patient record: counselling, surgery, implants and
-// processors (with their accessories). They appear once "Add" is pressed on the implant case.
+// processors (with their ProAccessories, the accessories of a processor). They appear once "Add" is pressed on the implant case.
 import { Fragment, useState } from "react";
 import { api, label } from "./api";
 import { FieldDef, fmtDate, FormDialog, opts, today } from "./ui";
@@ -7,7 +7,7 @@ import { CatalogItem, itemName } from "./lists";
 
 const OUTCOME: Record<string, string> = { "": "In progress", going_ahead: "Going ahead with implant", not_going_ahead: "Not going ahead" };
 const OUTCOME_TAG: Record<string, string> = { "": "trial-active", going_ahead: "trial-bought", not_going_ahead: "trial-abandoned" };
-// Accessories are matched to a processor on its product code, ignoring capitals and spaces around it.
+// ProAccessories are matched to a processor on its product code, ignoring capitals and spaces around it.
 const sameCode = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 const EARS = opts(["", "left", "right", "both"]);
 
@@ -71,7 +71,7 @@ const blankDevice = (device_type: string) => ({
   fitted_on: null, warranty_until: null, next_service_on: null, notes: "",
 });
 
-type Dialog = null | { kind: "counselling" | "session" | "surgery" | "implant" | "processor" | "accessory"; row?: any };
+type Dialog = null | { kind: "counselling" | "session" | "surgery" | "implant" | "processor" | "pro_accessory"; row?: any };
 
 // `active` is true for a cochlear implant patient. For anyone else the sections are shown only if
 // earlier implant records exist, and then nothing new can be added.
@@ -83,8 +83,8 @@ export function ImplantCase({ p, base, reload, catalog, active }: { p: any; base
   const implants = p.devices.filter((d: any) => d.device_type === "cochlear_implant");
   const processors = p.devices.filter((d: any) => d.device_type === "processor");
   if (!active && !implants.length && !processors.length && !p.counsellings.length && !p.ci_hospital && !p.ci_surgery_date) return null;
-  const accessoryChoices = (proc: any, current?: number | null) =>
-    catalog.filter((i) => i.kind === "accessory" && (i.active || i.id === current) && i.fits.some((f) => sameCode(catalog.find((c) => c.id === f)?.product_code, proc.product_code)));
+  const proAccessoryChoices = (proc: any, current?: number | null) =>
+    catalog.filter((i) => i.kind === "pro_accessory" && (i.active || i.id === current) && i.fits.some((f) => sameCode(catalog.find((c) => c.id === f)?.product_code, proc.product_code)));
   const deviceRow = (d: any, kind: "implant" | "processor") => (
     <>
       <td>{[d.model || label(d.device_type), d.ear].filter(Boolean).join(" · ")}{d.product_code && <div className="muted">Product code {d.product_code}</div>}</td>
@@ -184,18 +184,18 @@ export function ImplantCase({ p, base, reload, catalog, active }: { p: any; base
                 <td colSpan={6}>
                   <div className="tunings">
                     <div className="tunings-head">
-                      <b>Accessories</b>
-                      <span className="muted">{d.accessories.length === 0 ? "None yet" : `${d.accessories.length} recorded`}</span>
-                      {active && <button className="secondary small" onClick={() => setDialog({ kind: "accessory", row: { processor: d } })}>Add accessory</button>}
+                      <b>ProAccessories</b>
+                      <span className="muted">{d.pro_accessories.length === 0 ? "None yet" : `${d.pro_accessories.length} recorded`}</span>
+                      {active && <button className="secondary small" onClick={() => setDialog({ kind: "pro_accessory", row: { processor: d } })}>Add ProAccessory</button>}
                     </div>
-                    {d.accessories.length > 0 && (
+                    {d.pro_accessories.length > 0 && (
                       <ol>
-                        {d.accessories.map((a: any) => (
+                        {d.pro_accessories.map((a: any) => (
                           <li key={a.id}>
                             <span className="when">{fmtDate(a.given_on)}</span>
                             <span className="what">{a.name}{a.quantity > 1 && ` × ${a.quantity}`}{a.notes && <span className="muted"> · {a.notes}</span>}</span>
                             <span></span>
-                            <button className="link" onClick={() => setDialog({ kind: "accessory", row: { processor: d, accessory: a } })}>Edit</button>
+                            <button className="link" onClick={() => setDialog({ kind: "pro_accessory", row: { processor: d, proAccessory: a } })}>Edit</button>
                           </li>
                         ))}
                       </ol>
@@ -235,19 +235,19 @@ export function ImplantCase({ p, base, reload, catalog, active }: { p: any; base
           initial={dialog.row || blankDevice("processor")} adjust={fillFromList(catalog)}
           onSave={(v) => save(`${base}/devices`, dialog.row, withListId(v))} />
       )}
-      {dialog?.kind === "accessory" && (() => {
+      {dialog?.kind === "pro_accessory" && (() => {
         const proc = dialog.row.processor;
-        const acc = dialog.row.accessory;
-        const choices = accessoryChoices(proc, acc?.catalog_item_id);
+        const acc = dialog.row.proAccessory;
+        const choices = proAccessoryChoices(proc, acc?.catalog_item_id);
         if (choices.length === 0)
           return (
-            <div className="overlay" role="dialog" aria-modal="true" aria-label="Add accessory">
+            <div className="overlay" role="dialog" aria-modal="true" aria-label="Add ProAccessory">
               <div className="dialog">
-                <h2>No accessories for this processor</h2>
+                <h2>No ProAccessories for this processor</h2>
                 <p>
                   {proc.product_code
-                    ? `No accessory in the Processor accessories list is linked to processor product code ${proc.product_code}. The main administrator can link one under Admin lists.`
-                    : "This processor has no product code. Edit the processor and enter its product code first; accessories are matched to that code."}
+                    ? `No ProAccessory in the ProAccessories list is linked to processor product code ${proc.product_code}. The main administrator can link one under Admin lists.`
+                    : "This processor has no product code. Edit the processor and enter its product code first; ProAccessories are matched to that code."}
                 </p>
                 <div className="actions"><button type="button" onClick={close}>Close</button></div>
               </div>
@@ -255,17 +255,17 @@ export function ImplantCase({ p, base, reload, catalog, active }: { p: any; base
           );
         const defs: FieldDef[] = [
           {
-            name: "catalog_item_id", label: `Accessory for processor product code ${proc.product_code}`, type: "select", wide: true, required: true,
-            options: [{ value: "", label: "Choose an accessory" }, ...choices.map((i) => ({ value: String(i.id), label: itemName(i) + (i.product_code ? ` (${i.product_code})` : "") }))],
+            name: "catalog_item_id", label: `ProAccessory for processor product code ${proc.product_code}`, type: "select", wide: true, required: true,
+            options: [{ value: "", label: "Choose a ProAccessory" }, ...choices.map((i) => ({ value: String(i.id), label: itemName(i) + (i.product_code ? ` (${i.product_code})` : "") }))],
           },
           { name: "quantity", label: "Quantity", type: "number" },
           { name: "given_on", label: "Date given", type: "date" },
           { name: "notes", label: "Notes", type: "textarea", wide: true },
         ];
         return (
-          <FormDialog title={acc ? "Edit accessory" : "Add accessory"} defs={defs} onClose={close}
+          <FormDialog title={acc ? "Edit ProAccessory" : "Add ProAccessory"} defs={defs} onClose={close}
             initial={acc || { catalog_item_id: null, name: "", quantity: 1, given_on: today(), notes: "" }}
-            onSave={(v) => save(`${base}/devices/${proc.id}/accessories`, acc, { ...withListId(v), quantity: v.quantity || 1 })} />
+            onSave={(v) => save(`${base}/devices/${proc.id}/pro-accessories`, acc, { ...withListId(v), quantity: v.quantity || 1 })} />
         );
       })()}
     </section>

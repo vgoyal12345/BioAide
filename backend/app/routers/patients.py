@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import audit, schemas, storage
 from ..config import settings
 from ..db import get_db
-from ..models import CATALOG_KIND_FOR_DEVICE, CatalogItem, ChangeLog, Counselling, CounsellingSession, DeviceAccessory, FineTuning, Lead, Patient, now, PatientDevice, Report, Trial, User, Visit
+from ..models import CATALOG_KIND_FOR_DEVICE, CatalogItem, ChangeLog, Counselling, CounsellingSession, FineTuning, Lead, Patient, now, PatientDevice, ProAccessory, Report, Trial, User, Visit
 from ..security import require_main_admin, require_module
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
@@ -288,62 +288,62 @@ def update_device(
     return device
 
 
-# ---- accessories of a processor ----
-def _accessory_values(device: PatientDevice, body: schemas.AccessoryIn, db: Session) -> dict:
+# ---- ProAccessories: accessories of a processor ----
+def _pro_accessory_values(device: PatientDevice, body: schemas.ProAccessoryIn, db: Session) -> dict:
     if device.device_type != "processor":
-        raise HTTPException(400, "Only a processor can have accessories")
+        raise HTTPException(400, "Only a processor can have ProAccessories")
     values = body.model_dump()
     item = db.get(CatalogItem, body.catalog_item_id) if body.catalog_item_id is not None else None
-    if item is None or item.kind != "accessory":
-        raise HTTPException(400, "Pick the accessory from the Processor accessories list")
-    # An accessory is strictly tied to processor product codes: it can only go on a processor
+    if item is None or item.kind != "pro_accessory":
+        raise HTTPException(400, "Pick the ProAccessory from the ProAccessories list")
+    # A ProAccessory is strictly tied to processor product codes: it can only go on a processor
     # whose product code is one it is linked to in the admin list.
     code = device.product_code.strip().lower()
     if not code:
-        raise HTTPException(400, "Enter this processor's product code first; accessories are matched to it")
+        raise HTTPException(400, "Enter this processor's product code first; ProAccessories are matched to it")
     if code not in [f.product_code.strip().lower() for f in item.fits]:
-        raise HTTPException(400, f"This accessory is not linked to processor product code {device.product_code}")
+        raise HTTPException(400, f"This ProAccessory is not linked to processor product code {device.product_code}")
     values["name"] = " ".join(x for x in [item.manufacturer, item.model] if x)
     return values
 
 
-@router.post("/{patient_id}/devices/{device_id}/accessories", response_model=schemas.DeviceOut, status_code=201)
-def add_accessory(
+@router.post("/{patient_id}/devices/{device_id}/pro-accessories", response_model=schemas.DeviceOut, status_code=201)
+def add_pro_accessory(
     patient_id: int,
     device_id: int,
-    body: schemas.AccessoryIn,
+    body: schemas.ProAccessoryIn,
     user: User = Depends(access),
     db: Session = Depends(get_db),
 ):
     device = get_child(PatientDevice, device_id, patient_id, db)
-    values = _accessory_values(device, body, db)
-    device.accessories.append(DeviceAccessory(**values))
+    values = _pro_accessory_values(device, body, db)
+    device.pro_accessories.append(ProAccessory(**values))
     shown = {k: v for k, v in values.items() if k != "catalog_item_id"}
-    audit.record(db, patient_id, user, "added", "Accessory", f"{values['name']} for {_device_name(device)}", audit.filled(shown))
+    audit.record(db, patient_id, user, "added", "ProAccessory", f"{values['name']} for {_device_name(device)}", audit.filled(shown))
     db.commit()
     db.refresh(device)
     return device
 
 
-@router.put("/{patient_id}/devices/{device_id}/accessories/{accessory_id}", response_model=schemas.DeviceOut)
-def update_accessory(
+@router.put("/{patient_id}/devices/{device_id}/pro-accessories/{pro_accessory_id}", response_model=schemas.DeviceOut)
+def update_pro_accessory(
     patient_id: int,
     device_id: int,
-    accessory_id: int,
-    body: schemas.AccessoryIn,
+    pro_accessory_id: int,
+    body: schemas.ProAccessoryIn,
     user: User = Depends(access),
     db: Session = Depends(get_db),
 ):
     device = get_child(PatientDevice, device_id, patient_id, db)
-    accessory = db.get(DeviceAccessory, accessory_id)
+    accessory = db.get(ProAccessory, pro_accessory_id)
     if accessory is None or accessory.device_id != device.id:
         raise HTTPException(404, "Record not found")
-    values = _accessory_values(device, body, db)
+    values = _pro_accessory_values(device, body, db)
     changes = audit.differences(accessory, {k: v for k, v in values.items() if k != "catalog_item_id"})
     for key, value in values.items():
         setattr(accessory, key, value)
     if changes:
-        audit.record(db, patient_id, user, "changed", "Accessory", f"{accessory.name} for {_device_name(device)}", changes)
+        audit.record(db, patient_id, user, "changed", "ProAccessory", f"{accessory.name} for {_device_name(device)}", changes)
     db.commit()
     db.refresh(device)
     return device

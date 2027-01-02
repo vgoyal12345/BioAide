@@ -17,7 +17,7 @@ PATIENT_TYPES = ["hearing_aid", "cochlear_implant", "other"]
 # device, and open to every type of patient.
 DEVICE_TYPES = ["hearing_aid", "cochlear_implant", "processor", "charger_accessory"]
 # Admin lists. A patient's hearing aid, implant or processor is picked from the list of its kind.
-CATALOG_KINDS = ["hearing_aid", "implant", "processor", "accessory", "charger_accessory"]
+CATALOG_KINDS = ["hearing_aid", "implant", "processor", "pro_accessory", "charger_accessory"]
 CATALOG_KIND_FOR_DEVICE = {"hearing_aid": "hearing_aid", "cochlear_implant": "implant", "processor": "processor", "charger_accessory": "charger_accessory"}
 
 
@@ -149,16 +149,18 @@ class PatientDevice(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     catalog_item_id: Mapped[int | None] = mapped_column(ForeignKey("catalog_items.id"), nullable=True)
     patient: Mapped[Patient] = relationship(back_populates="devices")
-    # Only processors have accessories.
-    accessories: Mapped[list["DeviceAccessory"]] = relationship(
-        back_populates="device", cascade="all, delete-orphan", order_by="DeviceAccessory.id"
+    # Only processors have ProAccessories.
+    pro_accessories: Mapped[list["ProAccessory"]] = relationship(
+        back_populates="device", cascade="all, delete-orphan", order_by="ProAccessory.id"
     )
 
 
-class DeviceAccessory(Base):
-    """An accessory given with a patient's processor."""
+class ProAccessory(Base):
+    """A ProAccessory: an accessory of a cochlear implant processor, given with a patient's
+    processor and tied to that processor's product code. Not to be confused with the general
+    Chargers/Accessories list, which is a kind of device (device_type "charger_accessory")."""
 
-    __tablename__ = "device_accessories"
+    __tablename__ = "pro_accessories"
     id: Mapped[int] = mapped_column(primary_key=True)
     device_id: Mapped[int] = mapped_column(ForeignKey("patient_devices.id"), index=True)
     catalog_item_id: Mapped[int | None] = mapped_column(ForeignKey("catalog_items.id"), nullable=True)
@@ -166,20 +168,20 @@ class DeviceAccessory(Base):
     given_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, default=1)
     notes: Mapped[str] = mapped_column(Text, default="")
-    device: Mapped[PatientDevice] = relationship(back_populates="accessories")
+    device: Mapped[PatientDevice] = relationship(back_populates="pro_accessories")
 
 
-# Which processor models an accessory fits.
-catalog_fits = Table(
-    "catalog_fits",
+# Which processor models a ProAccessory fits.
+pro_accessory_fits = Table(
+    "pro_accessory_fits",
     Base.metadata,
-    Column("accessory_id", ForeignKey("catalog_items.id"), primary_key=True),
+    Column("pro_accessory_id", ForeignKey("catalog_items.id"), primary_key=True),
     Column("processor_id", ForeignKey("catalog_items.id"), primary_key=True),
 )
 
 
 class CatalogItem(Base):
-    """One entry in an admin list: a hearing aid, implant, processor or accessory model."""
+    """One entry in an admin list: a hearing aid, implant, processor, ProAccessory or charger/accessory model."""
 
     __tablename__ = "catalog_items"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -190,11 +192,11 @@ class CatalogItem(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-    # For an accessory: the processor models it fits.
+    # For a ProAccessory: the processor models it fits.
     fits: Mapped[list["CatalogItem"]] = relationship(
-        secondary=catalog_fits,
-        primaryjoin=lambda: CatalogItem.id == catalog_fits.c.accessory_id,
-        secondaryjoin=lambda: CatalogItem.id == catalog_fits.c.processor_id,
+        secondary=pro_accessory_fits,
+        primaryjoin=lambda: CatalogItem.id == pro_accessory_fits.c.pro_accessory_id,
+        secondaryjoin=lambda: CatalogItem.id == pro_accessory_fits.c.processor_id,
         order_by=lambda: CatalogItem.model,
     )
 

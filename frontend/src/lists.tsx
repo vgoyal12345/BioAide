@@ -1,4 +1,5 @@
-// Admin lists: the models of hearing aids, implants, processors and accessories the clinic deals in.
+// Admin lists: the models of hearing aids, implants, processors, ProAccessories (accessories of a
+// processor) and chargers/accessories the clinic deals in.
 // Staff pick from these when recording a patient's device. Only the main administrator sees this page.
 import { useState } from "react";
 import { api } from "./api";
@@ -11,9 +12,9 @@ export type CatalogItem = {
 const LISTS: { kind: string; title: string; one: string; hint: string }[] = [
   { kind: "hearing_aid", title: "Devices", one: "device", hint: "Hearing aid models. Staff pick from this list in Add device and Add trial." },
   { kind: "implant", title: "Implants", one: "implant", hint: "Cochlear implant models. Staff pick from this list when adding an implant to a patient." },
-  { kind: "processor", title: "Processors", one: "processor", hint: "Sound processor models. Each needs its own product code, because accessories are linked to that code." },
-  { kind: "accessory", title: "Processor accessories", one: "processor accessory", hint: "Each accessory is linked to one or more processor product codes. It can only be given with a processor that has one of those codes." },
-  { kind: "charger_accessory", title: "Chargers/Accessories", one: "charger/accessory", hint: "Chargers and general accessories. Staff pick from this list in the Chargers/Accessories section of any patient." },
+  { kind: "processor", title: "Processors", one: "processor", hint: "Sound processor models. Each needs its own product code, because ProAccessories are linked to that code." },
+  { kind: "pro_accessory", title: "ProAccessories", one: "ProAccessory", hint: "Accessories of a processor. Each ProAccessory is linked to one or more processor product codes. It can only be given with a processor that has one of those codes." },
+  { kind: "charger_accessory", title: "Chargers/Accessories", one: "charger/accessory", hint: "Chargers and general accessories (not ProAccessories). Staff pick from this list in the Chargers/Accessories section of any patient." },
 ];
 
 // "Cochlear Nucleus 8": how a model is shown in pick lists and on the patient record.
@@ -46,7 +47,7 @@ export function AdminLists() {
         <thead>
           <tr>
             <th>Manufacturer</th><th>Model</th><th>Product code</th>
-            {kind === "accessory" && <th>Linked to processor</th>}
+            {kind === "pro_accessory" && <th>Linked to processor</th>}
             <th>Notes</th><th>Status</th><th></th>
           </tr>
         </thead>
@@ -56,13 +57,13 @@ export function AdminLists() {
               <td>{i.manufacturer || "—"}</td>
               <td>{i.model}</td>
               <td>{i.product_code || "—"}</td>
-              {kind === "accessory" && <td>{i.fits.map((f) => modelOf(f)).filter(Boolean).map((m) => `${m!.product_code} (${m!.model})`).join(", ") || <span className="overdue">No processor linked</span>}</td>}
+              {kind === "pro_accessory" && <td>{i.fits.map((f) => modelOf(f)).filter(Boolean).map((m) => `${m!.product_code} (${m!.model})`).join(", ") || <span className="overdue">No processor linked</span>}</td>}
               <td>{i.notes}</td>
               <td>{i.active ? "In use" : "Retired"}</td>
               <td className="right"><button className="secondary small" onClick={() => setEditing(i)}>Edit</button></td>
             </tr>
           ))}
-          {data && rows.length === 0 && <tr><td colSpan={kind === "accessory" ? 7 : 6}>Nothing in this list yet. Press “Add {list.one}” to enter the first one.</td></tr>}
+          {data && rows.length === 0 && <tr><td colSpan={kind === "pro_accessory" ? 7 : 6}>Nothing in this list yet. Press “Add {list.one}” to enter the first one.</td></tr>}
         </tbody>
       </table>
       {editing && <ItemForm item={editing} one={list.one} processors={processors} onClose={() => setEditing(null)} onDone={reload} />}
@@ -76,7 +77,7 @@ function ItemForm({ item, one, processors, onClose, onDone }: { item: any; one: 
   const [busy, setBusy] = useState(false);
   const isNew = !item.id;
   const toggle = (id: number) => setV({ ...v, fits: v.fits.includes(id) ? v.fits.filter((x: number) => x !== id) : [...v.fits, id] });
-  // Retired processor models are offered only if this accessory is already linked to them.
+  // Retired processor models are offered only if this ProAccessory is already linked to them.
   const offered = processors.filter((p) => p.active || v.fits.includes(p.id));
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label={isNew ? `Add ${one}` : `Edit ${one}`}>
@@ -85,9 +86,9 @@ function ItemForm({ item, one, processors, onClose, onDone }: { item: any; one: 
         onSubmit={async (e) => {
           e.preventDefault();
           setError("");
-          if (v.kind === "accessory" && v.fits.length === 0) return setError("Tick at least one processor product code.");
+          if (v.kind === "pro_accessory" && v.fits.length === 0) return setError("Tick at least one processor product code.");
           setBusy(true);
-          const body = { kind: v.kind, manufacturer: v.manufacturer, model: v.model, product_code: v.product_code, notes: v.notes, active: v.active, fits: v.kind === "accessory" ? v.fits : [] };
+          const body = { kind: v.kind, manufacturer: v.manufacturer, model: v.model, product_code: v.product_code, notes: v.notes, active: v.active, fits: v.kind === "pro_accessory" ? v.fits : [] };
           try {
             if (isNew) await api("/catalog", { body });
             else await api(`/catalog/${item.id}`, { method: "PUT", body });
@@ -106,9 +107,9 @@ function ItemForm({ item, one, processors, onClose, onDone }: { item: any; one: 
           <label htmlFor="c-code"><span>Product code{v.kind === "processor" && " *"}</span><input id="c-code" value={v.product_code} onChange={(e) => setV({ ...v, product_code: e.target.value })} required={v.kind === "processor"} /></label>
           <label htmlFor="c-notes" className="wide"><span>Notes</span><textarea id="c-notes" rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} /></label>
         </div>
-        {v.kind === "accessory" && (
+        {v.kind === "pro_accessory" && (
           <fieldset>
-            <legend>Processor product codes this accessory is linked to (at least one) *</legend>
+            <legend>Processor product codes this ProAccessory is linked to (at least one) *</legend>
             {offered.length === 0 && <p className="muted">Add the processor models to the Processors list first, then link them here.</p>}
             {offered.map((p) => (
               <label key={p.id} className="check">

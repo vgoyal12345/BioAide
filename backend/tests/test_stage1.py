@@ -596,7 +596,7 @@ def test_export_everything(client, admin):
     r = client.get("/api/export/data", headers=admin)
     assert r.status_code == 200 and "bioaide-data-" in r.headers["content-disposition"]
     book = load_workbook(io.BytesIO(r.content))
-    assert book.sheetnames == ["Patients", "Devices", "Processor accessories", "Counselling", "Counselling sessions", "Trials", "Fine tuning", "Visits", "Reports", "Leads", "Lead follow-ups", "Change history", "Admin lists", "Users"]
+    assert book.sheetnames == ["Patients", "Devices", "ProAccessories", "Counselling", "Counselling sessions", "Trials", "Fine tuning", "Visits", "Reports", "Leads", "Lead follow-ups", "Change history", "Admin lists", "Users"]
 
     def rows(sheet):
         data = list(book[sheet].iter_rows(values_only=True))
@@ -652,18 +652,18 @@ def test_admin_lists(client, admin):
     imp = add(kind="implant", manufacturer="Cochlear", model="CI632", product_code="CI632").json()
     p1 = add(kind="processor", manufacturer="Cochlear", model="Nucleus 8", product_code="CP1110").json()
     p2 = add(kind="processor", manufacturer="Cochlear", model="Kanso 2", product_code="CP1150").json()
-    acc = add(kind="accessory", manufacturer="Cochlear", model="Slimline coil", product_code="P1630", fits=[p1["id"]])
+    acc = add(kind="pro_accessory", manufacturer="Cochlear", model="Slimline coil", product_code="P1630", fits=[p1["id"]])
     assert acc.status_code == 201, acc.text
     acc = acc.json()
     assert acc["fits"] == [p1["id"]]
 
     # The same model cannot be entered twice in a list; an accessory only links to processors.
     assert add(kind="processor", manufacturer="cochlear", model="nucleus  8").status_code == 409
-    assert add(kind="accessory", model="Bad link", fits=[imp["id"]]).status_code == 400
+    assert add(kind="pro_accessory", model="Bad link", fits=[imp["id"]]).status_code == 400
     # Accessories hang off a processor's product code: a processor must have its own, and an accessory at least one link.
     assert add(kind="processor", manufacturer="Cochlear", model="No code").status_code == 400
     assert add(kind="processor", manufacturer="Cochlear", model="Same code", product_code="cp1110").status_code == 409
-    assert add(kind="accessory", model="Linked to nothing").status_code == 400
+    assert add(kind="pro_accessory", model="Linked to nothing").status_code == 400
     assert add(kind="implant", model="Has fits", fits=[p1["id"]]).status_code == 400
     assert add(kind="spare", model="X").status_code == 422
 
@@ -688,7 +688,7 @@ def test_admin_lists(client, admin):
 def test_cochlear_implant_case(client, admin):
     items = {i["model"]: i for i in client.get("/api/catalog", headers=admin).json()}
     ha, imp, p1, p2, acc = items["Audeo L90"], items["CI632"], items["Nucleus 8"], items["Kanso 2"], items["Slimline coil"]
-    only_p1 = client.post("/api/catalog", headers=admin, json={"kind": "accessory", "model": "N8 battery", "fits": [p1["id"]]}).json()
+    only_p1 = client.post("/api/catalog", headers=admin, json={"kind": "pro_accessory", "model": "N8 battery", "fits": [p1["id"]]}).json()
 
     pid = client.post("/api/patients", headers=admin, json={"name": "Implant Patient", "phone": "9555511111"}).json()["id"]
     base = f"/api/patients/{pid}"
@@ -727,18 +727,18 @@ def test_cochlear_implant_case(client, admin):
 
     # 4. Processor with accessories; only accessories listed for that processor model are accepted.
     proc = client.post(f"{base}/devices", headers=admin, json={"device_type": "processor", "catalog_item_id": p2["id"], "serial_number": "PROC-1", "ear": "right"}).json()
-    r = client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"catalog_item_id": acc["id"], "given_on": "2027-02-01", "quantity": 2})
+    r = client.post(f"{base}/devices/{proc['id']}/pro-accessories", headers=admin, json={"catalog_item_id": acc["id"], "given_on": "2027-02-01", "quantity": 2})
     assert r.status_code == 201, r.text
-    a = r.json()["accessories"][0]
+    a = r.json()["pro_accessories"][0]
     assert (a["name"], a["quantity"]) == ("Cochlear Slimline coil", 2)
-    assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"catalog_item_id": only_p1["id"]}).status_code == 400
-    assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"catalog_item_id": ha["id"]}).status_code == 400
-    assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={}).status_code == 400
-    assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"name": "Typed by hand"}).status_code == 400
-    r = client.put(f"{base}/devices/{proc['id']}/accessories/{a['id']}", headers=admin, json={"catalog_item_id": acc["id"], "given_on": "2027-02-01", "quantity": 3})
-    assert r.json()["accessories"][0]["quantity"] == 3
+    assert client.post(f"{base}/devices/{proc['id']}/pro-accessories", headers=admin, json={"catalog_item_id": only_p1["id"]}).status_code == 400
+    assert client.post(f"{base}/devices/{proc['id']}/pro-accessories", headers=admin, json={"catalog_item_id": ha["id"]}).status_code == 400
+    assert client.post(f"{base}/devices/{proc['id']}/pro-accessories", headers=admin, json={}).status_code == 400
+    assert client.post(f"{base}/devices/{proc['id']}/pro-accessories", headers=admin, json={"name": "Typed by hand"}).status_code == 400
+    r = client.put(f"{base}/devices/{proc['id']}/pro-accessories/{a['id']}", headers=admin, json={"catalog_item_id": acc["id"], "given_on": "2027-02-01", "quantity": 3})
+    assert r.json()["pro_accessories"][0]["quantity"] == 3
     # Implants and hearing aids do not take accessories.
-    assert client.post(f"{base}/devices/{i.json()['id']}/accessories", headers=admin, json={"name": "X"}).status_code == 400
+    assert client.post(f"{base}/devices/{i.json()['id']}/pro-accessories", headers=admin, json={"name": "X"}).status_code == 400
     assert client.put(f"{base}/devices/{proc['id']}", headers=admin, json={"device_type": "hearing_aid"}).status_code == 400
 
     # An implant patient cannot also be given hearing aids or trials.
@@ -752,7 +752,7 @@ def test_cochlear_implant_case(client, admin):
     assert len(detail["counsellings"]) == 1 and len(detail["counsellings"][0]["sessions"]) == 2
     sections = [(h["action"], h["section"]) for h in client.get(f"{base}/history", headers=admin).json()]
     for expected in [("added", "Patient type"), ("added", "Counselling"), ("added", "Counselling session"), ("changed", "Counselling"),
-                     ("changed", "Surgery details"), ("added", "Implant"), ("added", "Processor"), ("added", "Accessory"), ("changed", "Accessory")]:
+                     ("changed", "Surgery details"), ("added", "Implant"), ("added", "Processor"), ("added", "ProAccessory"), ("changed", "ProAccessory")]:
         assert expected in sections, expected
     assert sections.count(("added", "Patient type")) == 1
 
@@ -886,7 +886,7 @@ def test_chargers_and_accessories_list(client, admin):
     assert r.status_code == 200 and r.json()["serial_number"] == "CHG-78"
     # It keeps its kind, takes no processor accessories, and is picked only from its own admin list.
     assert client.put(f"{base}/devices/{did}", headers=admin, json={**item, "device_type": "hearing_aid"}).status_code == 400
-    assert client.post(f"{base}/devices/{did}/accessories", headers=admin, json={"name": "X"}).status_code == 400
+    assert client.post(f"{base}/devices/{did}/pro-accessories", headers=admin, json={"name": "X"}).status_code == 400
     ha = [i for i in client.get("/api/catalog", headers=admin).json() if i["kind"] == "hearing_aid"][0]
     assert client.post(f"{base}/devices", headers=admin, json={**item, "catalog_item_id": ha["id"]}).status_code == 400
     listed = client.post("/api/catalog", headers=admin, json={"kind": "charger_accessory", "manufacturer": "Phonak", "model": "Charger Case Combi", "product_code": "CCC-2"})
@@ -981,7 +981,7 @@ def test_export_includes_implant_data(client, admin):
         data = list(book[sheet].iter_rows(values_only=True))
         return [dict(zip(data[0], line)) for line in data[1:]]
 
-    assert any(a["Accessory"] == "Cochlear Slimline coil" and a["Quantity"] == 3 for a in rows("Processor accessories"))
+    assert any(a["ProAccessory"] == "Cochlear Slimline coil" and a["Quantity"] == 3 for a in rows("ProAccessories"))
     assert any(c["Outcome"] == "Going ahead" and c["Sessions"] == 2 for c in rows("Counselling"))
     assert any(s["Comment"] == "First talk" for s in rows("Counselling sessions"))
     assert any(i["Model"] == "Slimline coil" and "Nucleus 8" in i["Fits processor models"] for i in rows("Admin lists"))
