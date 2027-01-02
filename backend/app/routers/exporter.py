@@ -94,16 +94,17 @@ def build_workbook(db: Session):
         rows.append([
             p.name, p.father_name, p.age, p.date_of_birth, words(p.sex), p.phone, p.whatsapp, p.email, p.address, p.city,
             p.pin_code, p.country, p.current_device, words(p.source), p.referred_by, p.notes,
+            {"hearing_aid": "Hearing aid", "cochlear_implant": "Cochlear implant", "other": "Other"}.get(p.patient_type, ""), p.treatment_details,
             words(first.device_type) if first else "", first.model if first else "", first.product_code if first else "",
             first.serial_number if first else "", words(first.ear) if first else "", first.fitted_on if first else None,
             first.warranty_until if first else None, first.next_service_on if first else None,
-            p.patient_code, when(p.created_at), {"hearing_aid": "Hearing aid", "cochlear_implant": "Cochlear implant"}.get(p.patient_type, "Not chosen"), p.ci_hospital, words(p.ci_hospital_type), p.ci_city, p.ci_surgery_date,
+            p.patient_code, when(p.created_at), p.ci_hospital, words(p.ci_hospital_type), p.ci_city, p.ci_surgery_date,
         ])
     add_sheet(book, "Patients", [
         "Name", "Father's name", "Age", "Date of birth", "Sex", "Phone", "WhatsApp number", "Email", "Address", "City",
-        "PIN code", "Country", "Device used before", "How they came to us", "Referred by", "Notes",
+        "PIN code", "Country", "Device used before", "How they came to us", "Referred by", "Notes", "Patient type", "Treatment details",
         "Device type", "Device model", "Product code", "Device serial number", "Ear", "Date fitted", "Warranty until", "Next service date",
-        "Patient ID", "Registered on", "Patient type", "Implant hospital", "Implant hospital type", "Implant city", "Implant surgery date",
+        "Patient ID", "Registered on", "Implant hospital", "Implant hospital type", "Implant city", "Implant surgery date",
     ], rows)
 
     add_sheet(book, "Devices", [  # hearing aids, implants and processors

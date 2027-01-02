@@ -158,6 +158,9 @@ class PatientIn(BaseModel):
     ci_hospital_type: Literal["", "private", "government"] = ""
     ci_city: str = ""
     ci_surgery_date: date | None = None
+    # Read when the patient is registered. Later edits of the details do not change it.
+    patient_type: Literal["", "hearing_aid", "cochlear_implant", "other"] = ""
+    treatment_details: str = ""
 
 
 class DeviceIn(BaseModel):
@@ -175,7 +178,7 @@ class DeviceIn(BaseModel):
 
 
 class PatientTypeIn(BaseModel):
-    patient_type: Literal["hearing_aid", "cochlear_implant"]
+    patient_type: Literal["hearing_aid", "cochlear_implant", "other"]
 
 
 class AccessoryIn(BaseModel):
@@ -355,6 +358,7 @@ class PatientOut(ORM):
     ci_surgery_date: date | None
     ci_case: bool
     patient_type: str
+    treatment_details: str
     created_at: datetime
 
 

@@ -474,21 +474,21 @@ def test_import_patients_from_excel_and_csv(client, admin):
     headings = [c.value for c in load_workbook(io.BytesIO(t.content)).active[1]]
     assert headings[0] == "Name" and "Device serial number" in headings and "Phone" in headings
 
-    client.post("/api/patients", headers=admin, json={"name": "Already Here", "phone": "9888800001", "email": "here@example.com"})
+    client.post("/api/patients", headers=admin, json={"name": "Already Here", "phone": "9123456001", "email": "here@example.com"})
 
     book = Workbook()
     sheet = book.active
     sheet.append(["Name", "Mobile No", "Gender", "Age", "DOB", "Email", "City", "Device type", "Device model", "Device serial number", "Ear", "Date fitted", "Next service date", "Unknown column"])
     from datetime import datetime as dt
-    sheet.append(["Import One", 9888800010.0, "F", 61, dt(1965, 3, 15), "one@example.com", "Delhi", "Hearing aid", "Model X", "IMP-SN-1", "R", "10/06/2025", "10-12-2026", "ignored"])
+    sheet.append(["Import One", 9123456010.0, "F", 61, dt(1965, 3, 15), "one@example.com", "Delhi", "Hearing aid", "Model X", "IMP-SN-1", "R", "10/06/2025", "10-12-2026", "ignored"])
     sheet.append(["Import Two", "98888 00011", "male", "", "", "", "Noida", "", "", "", "", "", "", ""])
     sheet.append([None] * 14)  # blank rows are skipped
-    sheet.append(["Dup Of Existing", "+91 9888800001", "", "", "", "", "", "", "", "", "", "", "", ""])
-    sheet.append(["Dup By Email", "9888800012", "", "", "", "HERE@example.com", "", "", "", "", "", "", "", ""])
-    sheet.append(["Dup In File", "9888800010", "", "", "", "", "", "", "", "", "", "", "", ""])
-    sheet.append(["", "9888800013", "", "", "", "", "", "", "", "", "", "", "", ""])
-    sheet.append(["Bad Values", "9888800014", "X", "abc", "31/02/2020", "not-an-email", "", "", "", "", "", "", "", ""])
-    sheet.append(["Device Without Type", "9888800015", "", "", "", "", "", "", "Model Z", "SN-Z", "", "", "", ""])
+    sheet.append(["Dup Of Existing", "+91 9123456001", "", "", "", "", "", "", "", "", "", "", "", ""])
+    sheet.append(["Dup By Email", "9123456012", "", "", "", "HERE@example.com", "", "", "", "", "", "", "", ""])
+    sheet.append(["Dup In File", "9123456010", "", "", "", "", "", "", "", "", "", "", "", ""])
+    sheet.append(["", "9123456013", "", "", "", "", "", "", "", "", "", "", "", ""])
+    sheet.append(["Bad Values", "9123456014", "X", "abc", "31/02/2020", "not-an-email", "", "", "", "", "", "", "", ""])
+    sheet.append(["Device Without Type", "9123456015", "", "", "", "", "", "", "Model Z", "SN-Z", "", "", "", ""])
     out = io.BytesIO()
     book.save(out)
     upload = lambda: {"file": ("patients.xlsx", out.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}  # noqa: E731
@@ -510,7 +510,7 @@ def test_import_patients_from_excel_and_csv(client, admin):
     assert client.get("/api/patients", headers=admin).json()["total"] == before + 2
     one = client.get("/api/patients?q=IMP-SN-1", headers=admin).json()["items"][0]
     detail = client.get(f"/api/patients/{one['id']}", headers=admin).json()
-    assert (detail["name"], detail["phone"], detail["whatsapp"], detail["sex"], detail["age"]) == ("Import One", "9888800010", "9888800010", "female", 61)
+    assert (detail["name"], detail["phone"], detail["whatsapp"], detail["sex"], detail["age"]) == ("Import One", "9123456010", "9123456010", "female", 61)
     assert detail["date_of_birth"] == "1965-03-15" and detail["country"] == "India" and detail["patient_code"].startswith("BA-")
     device = detail["devices"][0]
     assert (device["device_type"], device["ear"], device["fitted_on"], device["next_service_on"]) == ("hearing_aid", "right", "2025-06-10", "2026-12-10")
@@ -522,7 +522,7 @@ def test_import_patients_from_excel_and_csv(client, admin):
     assert again["imported"] == 0 and again["duplicates"] == 5
 
     # CSV works too; other file types and files without a Name column are refused.
-    csv_file = {"file": ("p.csv", "Name,Phone,City\nCsv Person,9888800020,Pune\n".encode(), "text/csv")}
+    csv_file = {"file": ("p.csv", "Name,Phone,City\nCsv Person,9123456020,Pune\n".encode(), "text/csv")}
     assert client.post("/api/patients/import?save=true", headers=admin, files=csv_file).json()["imported"] == 1
     assert client.post("/api/patients/import", headers=admin, files={"file": ("p.pdf", b"%PDF", "application/pdf")}).status_code == 400
     assert client.post("/api/patients/import", headers=admin, files={"file": ("p.csv", b"Phone,City\n1,2\n", "text/csv")}).status_code == 400
@@ -766,6 +766,75 @@ def test_patient_is_hearing_aid_or_implant(client, admin):
     assert client.get(f"/api/patients/{other}", headers=staff).json()["patient_type"] == "hearing_aid"
 
 
+def test_type_is_chosen_at_registration(client, admin):
+    client.post("/api/users", headers=admin, json={"name": "Reg Staff", "email": "reg@clinic.example.com", "password": "reg-pass-123", "modules": ["leads_patients"]})
+    staff = login(client, "reg@clinic.example.com", "reg-pass-123")
+
+    def register(name, phone, kind):
+        r = client.post("/api/patients", headers=staff, json={"name": name, "phone": phone, "patient_type": kind})
+        assert r.status_code == 201, r.text
+        return f"/api/patients/{r.json()['id']}", client.get(f"/api/patients/{r.json()['id']}", headers=staff).json()
+
+    # Cochlear implant: the implant sections are open straight away, with no Add button to press.
+    ci, d = register("Reg Implant", "9777711111", "cochlear_implant")
+    assert d["patient_type"] == "cochlear_implant" and d["ci_case"] is True
+    assert client.post(f"{ci}/counsellings", headers=staff, json={"start_date": "2027-01-02"}).status_code == 201
+    assert client.post(f"{ci}/trials", headers=staff, json={"model": "X", "start_date": "2027-01-02"}).status_code == 400
+
+    # Hearing aid.
+    ha, d = register("Reg Aid", "9777722222", "hearing_aid")
+    assert d["patient_type"] == "hearing_aid" and d["ci_case"] is False
+    assert client.post(f"{ha}/trials", headers=staff, json={"model": "X", "start_date": "2027-01-02"}).status_code == 201
+
+    # Other: only a treatment details text. No hearing aid, trial or implant records.
+    other, d = register("Other Patient", "9777733333", "other")
+    assert d["patient_type"] == "other" and d["ci_case"] is False and d["treatment_details"] == ""
+    assert client.post(f"{other}/devices", headers=staff, json={"device_type": "hearing_aid", "model": "X"}).status_code == 400
+    assert client.post(f"{other}/trials", headers=staff, json={"model": "X", "start_date": "2027-01-02"}).status_code == 400
+    assert client.post(f"{other}/counsellings", headers=staff, json={"start_date": "2027-01-02"}).status_code == 400
+    r = client.put(other, headers=staff, json={**d, "treatment_details": "Speech therapy, twice a week", "patient_type": "hearing_aid"})
+    assert r.status_code == 200 and r.json()["treatment_details"] == "Speech therapy, twice a week"
+    assert r.json()["patient_type"] == "other"  # editing details never changes the type
+    history = [(h["action"], h["section"]) for h in client.get(f"{other}/history", headers=admin).json()]
+    assert ("changed", "Treatment details") in history
+    assert client.post("/api/patients", headers=staff, json={"name": "Bad", "patient_type": "dental"}).status_code == 422
+
+    # After registration only the main administrator can change the type.
+    assert client.post(f"{other}/type", headers=staff, json={"patient_type": "hearing_aid"}).status_code == 403
+    r = client.post(f"{other}/type", headers=admin, json={"patient_type": "hearing_aid"})
+    assert r.status_code == 200 and r.json()["patient_type"] == "hearing_aid" and r.json()["treatment_details"] == "Speech therapy, twice a week"
+    assert client.post(f"{other}/type", headers=admin, json={"patient_type": "other"}).json()["patient_type"] == "other"
+
+    # Converting a lead carries the type chosen on the registration screen.
+    lead = client.post("/api/leads", headers=staff, json={"name": "Lead For Implant", "phone": "9777744444", "interested_in": "cochlear_implant"}).json()
+    p = client.post(f"/api/leads/{lead['id']}/convert", headers=staff, json={"name": "Lead For Implant", "phone": "9777744444", "patient_type": "cochlear_implant"}).json()
+    assert p["patient_type"] == "cochlear_implant" and p["ci_case"] is True
+
+
+def test_import_reads_patient_type(client, admin):
+    import io
+
+    rows = (
+        "Name,Phone,Patient type,Treatment details,Device type,Device model\n"
+        "Import Other,9345678123,Others,Tinnitus counselling,,\n"
+        "Import Implant,9123456002,CI,,,\n"
+        "Import Aid,9123456003,,,Hearing aid,Model Z\n"
+        "Import Blank,9123456004,,,,\n"
+        "Import Clash,9123456005,Cochlear implant,,Hearing aid,Model Z\n"
+        "Import Wrong,9123456006,Dental,,,\n"
+    )
+    r = client.post("/api/patients/import?save=true", headers=admin, files={"file": ("p.csv", io.BytesIO(rows.encode()), "text/csv")})
+    assert r.status_code == 200, r.text
+    assert (r.json()["imported"], r.json()["errors"]) == (4, 2), [(x["name"], x["status"], x["detail"]) for x in r.json()["rows"]]
+    wanted = ["Import Other", "Import Implant", "Import Aid", "Import Blank"]
+    found = {p["name"]: p for p in client.get("/api/patients?q=Import", headers=admin).json()["items"] if p["name"] in wanted}
+    types = {n: client.get(f"/api/patients/{p['id']}", headers=admin).json() for n, p in found.items()}
+    assert {n: t["patient_type"] for n, t in types.items()} == {
+        "Import Other": "other", "Import Implant": "cochlear_implant", "Import Aid": "hearing_aid", "Import Blank": "",
+    }
+    assert types["Import Other"]["treatment_details"] == "Tinnitus counselling" and types["Import Implant"]["ci_case"] is True
+
+
 def test_export_includes_implant_data(client, admin):
     import io
 
@@ -784,7 +853,8 @@ def test_export_includes_implant_data(client, admin):
     assert {d["Device type"] for d in rows("Devices")} >= {"Hearing aid", "Cochlear implant", "Processor"}
     implant_patient = [p for p in rows("Patients") if p["Name"] == "Implant Patient"][0]
     assert implant_patient["Patient type"] == "Cochlear implant" and not implant_patient["Device serial number"]
-    assert {p["Patient type"] for p in rows("Patients")} >= {"Cochlear implant", "Hearing aid", "Not chosen"}
+    assert {p["Patient type"] for p in rows("Patients")} >= {"Cochlear implant", "Hearing aid", "Other", None}
+    assert "Speech therapy, twice a week" in [p["Treatment details"] for p in rows("Patients")]
 
 
 def test_older_implant_patients_become_implant_cases():

@@ -12,6 +12,7 @@ LEAD_SOURCES = ["social_media", "phone", "walk_in", "referral", "email", "websit
 LEAD_INTERESTS = ["cochlear_implant", "ci_accessories", "hearing_test", "hearing_aid", "other"]
 LEAD_STATUSES = ["new", "in_follow_up", "converted", "closed"]
 FOLLOW_UP_METHODS = ["whatsapp", "email", "call", "visit"]
+PATIENT_TYPES = ["hearing_aid", "cochlear_implant", "other"]
 DEVICE_TYPES = ["hearing_aid", "cochlear_implant", "processor"]
 # Admin lists. A patient's hearing aid, implant or processor is picked from the list of its kind.
 CATALOG_KINDS = ["hearing_aid", "implant", "processor", "accessory"]
@@ -102,9 +103,12 @@ class Patient(Base):
     ci_surgery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     # True once "Add" is pressed under Cochlear implant case; opens the four implant sections.
     ci_case: Mapped[bool] = mapped_column(Boolean, default=False)
-    # "" until staff choose; then "hearing_aid" or "cochlear_implant". A patient is one or the other,
-    # and only the main administrator can change the choice afterwards. ci_case follows this field.
+    # Chosen at registration: "hearing_aid", "cochlear_implant" or "other" ("" only on patients from
+    # before this rule). It decides which sections the patient record shows. Only the main
+    # administrator can change it afterwards. ci_case follows this field.
     patient_type: Mapped[str] = mapped_column(String(20), default="")
+    # Free text, used for patients of type "other".
+    treatment_details: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     # A deleted patient is never removed from the database. It is only marked here and then
     # left out of every screen, list, search, count and duplicate check.

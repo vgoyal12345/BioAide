@@ -125,7 +125,7 @@ def create_patient(body: schemas.PatientIn, user: User = Depends(access), db: Se
     data = body.model_dump()
     if not data["whatsapp"]:
         data["whatsapp"] = data["phone"]  # WhatsApp is the phone number unless told otherwise
-    patient = Patient(patient_code=next_patient_code(db), **data)
+    patient = Patient(patient_code=next_patient_code(db), ci_case=data["patient_type"] == "cochlear_implant", **data)
     db.add(patient)
     db.flush()
     audit.record(db, patient.id, user, "added", "Patient", "Registered as a new patient", audit.filled(data))
@@ -144,11 +144,15 @@ def update_patient(
 ):
     patient = get_patient(patient_id, db)
     data = body.model_dump()
-    # Personal details and the cochlear implant case are edited on separate forms; log them separately.
+    data.pop("patient_type")  # set at registration; changed only by the main administrator, on its own route
+    # Personal details, surgery details and treatment details are edited on separate forms; log them separately.
     implant = {k: v for k, v in data.items() if k.startswith("ci_")}
-    personal = {k: v for k, v in data.items() if not k.startswith("ci_")}
+    treatment = {"treatment_details": data["treatment_details"]}
+    personal = {k: v for k, v in data.items() if not k.startswith("ci_") and k != "treatment_details"}
     if changes := audit.differences(patient, personal):
         audit.record(db, patient.id, user, "changed", "Patient details", "", changes)
+    if changes := audit.differences(patient, treatment):
+        audit.record(db, patient.id, user, "changed", "Treatment details", "", changes)
     if changes := audit.differences(patient, implant):
         audit.record(db, patient.id, user, "changed", "Surgery details", "", changes)
     for key, value in data.items():
@@ -183,12 +187,13 @@ def patient_history(patient_id: int, _: User = Depends(access), db: Session = De
 
 # ---- devices: hearing aids, implants and processors ----
 DEVICE_SECTION = {"hearing_aid": "Device", "cochlear_implant": "Implant", "processor": "Processor"}
-TYPE_NAME = {"": "Not chosen", "hearing_aid": "Hearing aid patient", "cochlear_implant": "Cochlear implant patient"}
+TYPE_NAME = {"": "Not chosen", "hearing_aid": "Hearing aid patient", "cochlear_implant": "Cochlear implant patient", "other": "Other patient"}
 
 
 def _set_type(patient: Patient, new: str, user: User, db: Session) -> None:
-    """A patient is either a hearing aid patient or a cochlear implant patient. Any staff member
-    makes the first choice; after that only the main administrator can change it."""
+    """A patient is a hearing aid patient, a cochlear implant patient or an "other" patient. The
+    type is chosen at registration; after that only the main administrator can change it. (Staff
+    can still make the first choice on a patient from before this rule, who has no type.)"""
     if patient.patient_type == new:
         return
     if patient.patient_type and not user.is_main_admin:
@@ -202,8 +207,8 @@ def _set_type(patient: Patient, new: str, user: User, db: Session) -> None:
 def _hearing_aid_patient(patient: Patient, user: User, db: Session) -> None:
     """Hearing aids and trials are only added to hearing aid patients. Adding the first one to a
     patient whose type is not chosen yet makes them a hearing aid patient."""
-    if patient.patient_type == "cochlear_implant":
-        raise HTTPException(400, "This is a cochlear implant patient. Hearing aids and trials cannot be added.")
+    if patient.patient_type in ("cochlear_implant", "other"):
+        raise HTTPException(400, f"This is a {TYPE_NAME[patient.patient_type].lower()}. Hearing aids and trials cannot be added.")
     if patient.patient_type == "":
         _set_type(patient, "hearing_aid", user, db)
 

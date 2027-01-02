@@ -67,8 +67,15 @@ const visitFields: FieldDef[] = [
 export const blankPatient = {
   name: "", father_name: "", age: null, date_of_birth: null, sex: "", phone: "", whatsapp: "", email: "",
   city: "", pin_code: "", country: "India", current_device: "", source: "walk_in", referred_by: "", address: "", notes: "",
-  ci_hospital: "", ci_hospital_type: "", ci_city: "", ci_surgery_date: null,
+  ci_hospital: "", ci_hospital_type: "", ci_city: "", ci_surgery_date: null, patient_type: "", treatment_details: "",
 };
+// The three types of patient. The type is chosen at registration and decides which sections the record shows.
+export const PATIENT_TYPES = [
+  { value: "hearing_aid", label: "Hearing aid", hint: "Shows hearing aids and trials" },
+  { value: "cochlear_implant", label: "Cochlear implant", hint: "Shows counselling, surgery, implants and processors" },
+  { value: "other", label: "Others", hint: "Shows a treatment details box" },
+];
+const TYPE_NAME: Record<string, string> = { hearing_aid: "Hearing aid patient", cochlear_implant: "Cochlear implant patient", other: "Other patient" };
 const blankDevice = {
   device_type: "hearing_aid", catalog_item_id: null, model: "", product_code: "", bar_code: "", serial_number: "", ear: "",
   fitted_on: null, warranty_until: null, next_service_on: null, notes: "",
@@ -92,18 +99,19 @@ export function Patients() {
       </div>
       {error && <p className="error">{error}</p>}
       <table>
-        <thead><tr><th>Patient ID</th><th>Name</th><th>Phone</th><th>City</th><th>Since</th></tr></thead>
+        <thead><tr><th>Patient ID</th><th>Name</th><th>Type</th><th>Phone</th><th>City</th><th>Since</th></tr></thead>
         <tbody>
           {data?.items.map((p: any) => (
             <tr key={p.id}>
               <td>{p.patient_code}</td>
               <td><Link to={`/backoffice/patients/${p.id}`}>{p.name}</Link></td>
+              <td>{PATIENT_TYPES.find((t) => t.value === p.patient_type)?.label || <span className="muted">Not chosen</span>}</td>
               <td>{p.phone}</td>
               <td>{p.city}</td>
               <td>{fmtDate(p.created_at)}</td>
             </tr>
           ))}
-          {data && data.items.length === 0 && <tr><td colSpan={5}>No patients found.</td></tr>}
+          {data && data.items.length === 0 && <tr><td colSpan={6}>No patients found.</td></tr>}
         </tbody>
       </table>
       {data && data.total > data.items.length && <p>Showing the first {data.items.length} of {data.total}. Search to narrow down.</p>}
@@ -119,7 +127,7 @@ export const trialDevice = (t: any) => (
   </>
 );
 
-type Dialog = null | { kind: "patient" | "device" | "trial" | "tuning" | "visit" | "report" | "history"; row?: any };
+type Dialog = null | { kind: "patient" | "treatment" | "device" | "trial" | "tuning" | "visit" | "report" | "history"; row?: any };
 
 export function PatientDetail() {
   const { id } = useParams();
@@ -147,19 +155,19 @@ export function PatientDetail() {
   const hearingAids = p.devices.filter((d: any) => d.device_type === "hearing_aid");
   const isAid = p.patient_type === "hearing_aid";
   const isImplant = p.patient_type === "cochlear_implant";
-  const TYPE_NAME: Record<string, string> = { hearing_aid: "Hearing aid patient", cochlear_implant: "Cochlear implant patient" };
+  const isOther = p.patient_type === "other";
   const chooseType = (t: string) => {
     if (p.patient_type && !window.confirm(`Change ${p.name} from a ${TYPE_NAME[p.patient_type].toLowerCase()} to a ${TYPE_NAME[t].toLowerCase()}?\n\nThe earlier records stay on the patient, but nothing new can be added to them.`)) return;
     setMessage("");
     api(`${base}/type`, { body: { patient_type: t } }).then(reload).catch((e) => setMessage(e.message));
   };
-  // Before the choice: both buttons work. After it: the chosen type is shown, and the other button
-  // is switched off for everyone except the main administrator.
+  // The type comes from registration and is shown as a label. The main administrator also gets
+  // buttons to change it. A patient from before types existed has none yet, so staff choose one here.
   const typeButton = (t: string, text: string) => {
-    if (!p.patient_type) return <button onClick={() => chooseType(t)}>{text}</button>;
-    if (p.patient_type === t) return <span className="tag chosen">{TYPE_NAME[t]}</span>;
-    if (user.is_main_admin) return <button className="secondary" onClick={() => chooseType(t)}>Change to {TYPE_NAME[t].toLowerCase()}</button>;
-    return <button disabled title="Only the main administrator can change the patient type">{text}</button>;
+    if (!p.patient_type) return <button key={t} onClick={() => chooseType(t)}>{text}</button>;
+    if (p.patient_type === t) return <span key={t} className="tag chosen">{TYPE_NAME[t]}</span>;
+    if (user.is_main_admin) return <button key={t} className="secondary" onClick={() => chooseType(t)}>Change to {TYPE_NAME[t].toLowerCase()}</button>;
+    return null;
   };
   const aidPicker = (current?: number | null) => modelPicker(items, "hearing_aid", current, "Hearing aid model (from the Devices list)");
   const remind = (d: any) =>
@@ -198,19 +206,27 @@ export function PatientDetail() {
 
       <div className="bar">
         <h2>Patient type</h2>
-        <div className="type-choice">{typeButton("hearing_aid", "Add hearing aid")} {typeButton("cochlear_implant", "Add cochlear implant")}</div>
+        <div className="type-choice">{PATIENT_TYPES.map((t) => typeButton(t.value, t.label))}</div>
       </div>
       <p className="muted">
-        {!p.patient_type && "Press one of the two buttons. A patient is either a hearing aid patient or a cochlear implant patient. "}
-        {user.is_main_admin ? "Once chosen, only you (the main administrator) can change it." : "Once chosen, only the main administrator can change it."}
+        {!p.patient_type && "This patient was registered before the type was asked at registration. Choose one now. "}
+        {user.is_main_admin ? "Only you (the main administrator) can change the type once it is set." : "Only the main administrator can change the type once it is set."}
       </p>
+
+      {(isOther || p.treatment_details) && <>
+      <div className="bar">
+        <h2>Treatment details</h2>
+        {isOther ? <button className="secondary" onClick={() => setDialog({ kind: "treatment" })}>Edit</button> : <span className="muted">Earlier record. This is now a {TYPE_NAME[p.patient_type].toLowerCase()}.</span>}
+      </div>
+      {p.treatment_details ? <p className="notes treatment">{p.treatment_details}</p> : <p className="muted">Nothing written yet. Press Edit to write the treatment details.</p>}
+      </>}
 
       <ImplantCase p={p} base={base} reload={reload} catalog={catalog || []} active={isImplant} />
 
       {(isAid || hearingAids.length > 0) && <>
       <div className="bar">
         <h2>Hearing aids</h2>
-        {isAid ? <button onClick={() => setDialog({ kind: "device" })}>Add hearing aid</button> : <span className="muted">Earlier records. This is now a cochlear implant patient.</span>}
+        {isAid ? <button onClick={() => setDialog({ kind: "device" })}>Add hearing aid</button> : <span className="muted">Earlier records. This is now a {(TYPE_NAME[p.patient_type] || "").toLowerCase()}.</span>}
       </div>
       <table>
         <thead><tr><th>Device</th><th>Serial number</th><th>Fitted</th><th>Warranty until</th><th>Next service</th><th></th></tr></thead>
@@ -348,6 +364,10 @@ export function PatientDetail() {
         </>
       )}
 
+      {dialog?.kind === "treatment" && (
+        <FormDialog title="Treatment details" defs={[{ name: "treatment_details", label: "Treatment details", type: "textarea", wide: true }]} initial={p} onClose={close}
+          onSave={(v) => api(base, { method: "PUT", body: v }).then(reload)} />
+      )}
       {dialog?.kind === "patient" && (
         <FormDialog title="Edit patient" defs={patientFields} initial={p} onClose={close}
           onSave={(v) => api(base, { method: "PUT", body: v }).then(reload)} />

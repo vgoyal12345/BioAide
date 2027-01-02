@@ -180,7 +180,7 @@ def convert_lead(
             age=lead.age, sex=lead.sex, pin_code=lead.pin_code, country=lead.country,
             source=lead.source, referred_by=lead.referred_by, notes=lead.notes,
         )
-    patient = Patient(patient_code=next_patient_code(db), **data)
+    patient = Patient(patient_code=next_patient_code(db), ci_case=data.get("patient_type") == "cochlear_implant", **data)
     db.add(patient)
     db.flush()
     audit.record(db, patient.id, user, "added", "Patient", "Created from a lead", audit.filled(data))

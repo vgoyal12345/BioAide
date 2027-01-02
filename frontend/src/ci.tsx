@@ -91,7 +91,7 @@ export function ImplantCase({ p, base, reload, catalog, active }: { p: any; base
     <section className="implant-case" aria-label="Cochlear implant case">
       <div className="bar">
         <h2>Cochlear implant case</h2>
-        <span className="muted">{active ? "Counselling, surgery, implants and processors for this patient" : "Earlier records. This is now a hearing aid patient, so nothing new can be added here."}</span>
+        <span className="muted">{active ? "Counselling, surgery, implants and processors for this patient" : "Earlier records. The patient type has since been changed, so nothing new can be added here."}</span>
       </div>
 
       <div className="bar sub-bar">

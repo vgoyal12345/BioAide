@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, label } from "./api";
-import { blankPatient, patientFields } from "./patients";
+import { blankPatient, PATIENT_TYPES, patientFields } from "./patients";
 import { Fields, mirrorPhone } from "./ui";
 
 type Found = { kind: "patient" | "lead"; id: number; code: string; name: string; phone: string; email: string; city: string; status: string; reason: string };
@@ -200,6 +200,22 @@ export function Register() {
               <button type="button" className="secondary" onClick={() => { setConfirmedFor(contactKey(values)); setEarly(null); }}>Different person, carry on</button>
             </div>
           </div>
+        )}
+        <fieldset className="type-pick">
+          <legend>Type of patient *</legend>
+          {PATIENT_TYPES.map((t) => (
+            <label key={t.value} className={values.patient_type === t.value ? "on" : ""}>
+              <input type="radio" name="patient_type" value={t.value} required checked={values.patient_type === t.value}
+                onChange={() => setValues({ ...values, patient_type: t.value })} />
+              <span><b>{t.label}</b><small>{t.hint}</small></span>
+            </label>
+          ))}
+        </fieldset>
+        {values.patient_type === "other" && (
+          <label className="treatment-field" htmlFor="f-treatment_details">
+            <span>Treatment details</span>
+            <textarea id="f-treatment_details" rows={3} value={values.treatment_details} onChange={(e) => setValues({ ...values, treatment_details: e.target.value })} />
+          </label>
         )}
         <div
           onBlur={(e) => {

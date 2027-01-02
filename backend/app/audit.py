@@ -35,6 +35,7 @@ LABELS = {
     "visit_date": "Visit date",
     "session_date": "Session date",
     "patient_type": "Patient type",
+    "treatment_details": "Treatment details",
     "outcome": "Outcome",
     "given_on": "Date given",
     "comment": "Comment",

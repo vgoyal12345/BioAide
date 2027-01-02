@@ -41,6 +41,8 @@ COLUMNS = [
     ("How they came to us", "source", "patient"),
     ("Referred by", "referred_by", "patient"),
     ("Notes", "notes", "patient"),
+    ("Patient type", "patient_type", "patient"),
+    ("Treatment details", "treatment_details", "patient"),
     ("Device type", "device_type", "device"),
     ("Device model", "model", "device"),
     ("Product code", "product_code", "device"),
@@ -57,8 +59,17 @@ ALIASES = {
     "mobilenumber": "phone", "phoneno": "phone", "phonenumber": "phone", "contact": "phone", "contactno": "phone",
     "whatsapp": "whatsapp", "whatsappno": "whatsapp", "emailid": "email", "emailaddress": "email",
     "pin": "pin_code", "pincode": "pin_code", "zip": "pin_code", "source": "source", "referredby": "referred_by",
+    "type": "patient_type", "typeofpatient": "patient_type", "treatment": "treatment_details",
     "remarks": "notes", "comments": "notes", "model": "model", "serialnumber": "serial_number", "serialno": "serial_number",
     "fittedon": "fitted_on", "fittingdate": "fitted_on", "warranty": "warranty_until", "nextservice": "next_service_on",
+}
+
+
+# What people may type in the "Patient type" column. Blank leaves the type to be chosen later.
+PATIENT_TYPE = {
+    "": "", "notchosen": "", "hearingaid": "hearing_aid", "ha": "hearing_aid", "hearingaidpatient": "hearing_aid",
+    "cochlearimplant": "cochlear_implant", "ci": "cochlear_implant", "implant": "cochlear_implant",
+    "cochlearimplantpatient": "cochlear_implant", "other": "other", "others": "other", "otherpatient": "other",
 }
 
 
@@ -175,6 +186,10 @@ def clean(row: dict) -> tuple[dict, dict | None, list[str]]:
     p["date_of_birth"] = _date(row.get("date_of_birth"), "Date of birth", problems)
     p["whatsapp"] = p["whatsapp"] or p["phone"]
     p["country"] = p["country"] or "India"
+    kind = _key(p["patient_type"])
+    if kind not in PATIENT_TYPE:
+        problems.append(f"Patient type: '{p['patient_type']}' is not Hearing aid, Cochlear implant or Other")
+    p["patient_type"] = PATIENT_TYPE.get(kind, "")
     source = _key(p["source"])
     p["source"] = next((s for s in LEAD_SOURCES if _key(s) == source), "other")
     if p["email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", p["email"]):
@@ -193,6 +208,10 @@ def clean(row: dict) -> tuple[dict, dict | None, list[str]]:
         if d["ear"] and not ear:
             problems.append(f"Ear: '{d['ear']}' is not Left, Right or Both")
         device = {**d, **dates, "device_type": kind or "hearing_aid", "ear": ear}
+        # The device says what type of patient this is. A row cannot say one type and carry the other's device.
+        if p["patient_type"] not in ("", device["device_type"]):
+            problems.append("Patient type does not match the device type on this row")
+        p["patient_type"] = device["device_type"]
     return p, device, problems
 
 
@@ -266,12 +285,11 @@ async def import_patients(
             if email:
                 emails[email] = f"row {row['_row']} of this file"
             if save:
-                patient = Patient(patient_code=next_patient_code(db), **values)
+                patient = Patient(patient_code=next_patient_code(db), ci_case=values["patient_type"] == "cochlear_implant", **values)
                 db.add(patient)
                 db.flush()
                 audit.record(db, patient.id, user, "added", "Patient", "Imported from a file", audit.filled(values))
                 if device:
-                    patient.patient_type = "hearing_aid"
                     db.add(PatientDevice(patient_id=patient.id, **device))
                     audit.record(db, patient.id, user, "added", "Device", "Imported from a file", audit.filled(device))
                 entry.update(status="imported", detail=patient.patient_code)
