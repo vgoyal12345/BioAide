@@ -300,27 +300,6 @@ export function PatientDetail() {
       </>}
 
       <div className="bar">
-        <h2>Chargers/Accessories</h2>
-        <button onClick={() => setDialog({ kind: "charger" })}>Add charger/accessory</button>
-      </div>
-      <table>
-        <thead><tr><th>Charger/Accessory</th><th>Serial number</th><th>Given</th><th>Warranty until</th><th>Next service</th><th></th></tr></thead>
-        <tbody>
-          {chargers.map((d: any) => (
-            <tr key={d.id}>
-              <td>{[d.model || "Charger/Accessory", d.ear].filter(Boolean).join(" · ")}{d.product_code && <div className="muted">Product code {d.product_code}</div>}</td>
-              <td>{d.serial_number || "—"}</td>
-              <td>{fmtDate(d.fitted_on)}</td>
-              <td className={d.warranty_until && d.warranty_until < today() ? "muted" : ""}>{fmtDate(d.warranty_until)}</td>
-              <td className={d.next_service_on && d.next_service_on <= today() ? "overdue" : ""}>{fmtDate(d.next_service_on)}</td>
-              <td className="right"><button className="secondary small" onClick={() => setDialog({ kind: "charger", row: d })}>Edit</button></td>
-            </tr>
-          ))}
-          {chargers.length === 0 && <tr><td colSpan={6}>No chargers or accessories recorded.</td></tr>}
-        </tbody>
-      </table>
-
-      <div className="bar">
         <h2>Visits</h2>
         <button onClick={() => setDialog({ kind: "visit" })}>Add visit</button>
       </div>
@@ -353,6 +332,27 @@ export function PatientDetail() {
             </tr>
           ))}
           {p.reports.length === 0 && <tr><td colSpan={5}>No reports uploaded.</td></tr>}
+        </tbody>
+      </table>
+
+      <div className="bar">
+        <h2>Chargers/Accessories</h2>
+        <button onClick={() => setDialog({ kind: "charger" })}>Add charger/accessory</button>
+      </div>
+      <table>
+        <thead><tr><th>Charger/Accessory</th><th>Serial number</th><th>Given</th><th>Warranty until</th><th>Next service</th><th></th></tr></thead>
+        <tbody>
+          {chargers.map((d: any) => (
+            <tr key={d.id}>
+              <td>{[d.model || "Charger/Accessory", d.ear].filter(Boolean).join(" · ")}{d.product_code && <div className="muted">Product code {d.product_code}</div>}</td>
+              <td>{d.serial_number || "—"}</td>
+              <td>{fmtDate(d.fitted_on)}</td>
+              <td className={d.warranty_until && d.warranty_until < today() ? "muted" : ""}>{fmtDate(d.warranty_until)}</td>
+              <td className={d.next_service_on && d.next_service_on <= today() ? "overdue" : ""}>{fmtDate(d.next_service_on)}</td>
+              <td className="right"><button className="secondary small" onClick={() => setDialog({ kind: "charger", row: d })}>Edit</button></td>
+            </tr>
+          ))}
+          {chargers.length === 0 && <tr><td colSpan={6}>No chargers or accessories recorded.</td></tr>}
         </tbody>
       </table>
 
