@@ -14,10 +14,46 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 
 
+LIST_FOR = {"hearing_aid": "hearing_aid", "cochlear_implant": "implant", "processor": "processor", "charger_accessory": "charger_accessory"}
+
+
+def _pick_from_lists(c):
+    """Devices and trials must be picked from an admin list. Most tests are about something else
+    and just name a model, so for those the model is first put in the right list and then picked.
+    A test that passes "catalog_item_id" itself (even as None) is left exactly as written."""
+    import re
+
+    real_post, real_put, made = c.post, c.put, {}
+
+    def picked(url, kw):
+        body = kw.get("json")
+        kind = LIST_FOR.get(body.get("device_type", "hearing_aid")) if isinstance(body, dict) else None
+        if not (kind and "catalog_item_id" not in body and re.search(r"/(devices|trials)(/\d+)?$", url) and kw.get("headers")):
+            return kw
+        owner = login(c, "owner@clinic.example.com", "owner-pass-1")
+        key = (kind, body.get("model", ""))
+        code = body.get("product_code") or ""
+        if key not in made:
+            n = len(made) + 1
+            entry = {"kind": kind, "model": body.get("model") or f"Unnamed {n}", "product_code": code or (f"AUTO-{n}" if kind == "processor" else "")}
+            r = real_post("/api/catalog", headers=owner, json=entry)
+            assert r.status_code == 201, r.text
+            made[key] = r.json()
+        elif code and made[key]["product_code"] != code:  # the same model named again with another product code
+            r = real_put(f"/api/catalog/{made[key]['id']}", headers=owner, json={**made[key], "product_code": code})
+            assert r.status_code == 200, r.text
+            made[key] = r.json()
+        return {**kw, "json": {**body, "catalog_item_id": made[key]["id"]}}
+
+    c.post = lambda url, **kw: real_post(url, **picked(url, kw))
+    c.put = lambda url, **kw: real_put(url, **picked(url, kw))
+    return c
+
+
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as c:
-        yield c
+        yield _pick_from_lists(c)
 
 
 def login(client, email, password):
@@ -699,12 +735,6 @@ def test_cochlear_implant_case(client, admin):
     assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"catalog_item_id": ha["id"]}).status_code == 400
     assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={}).status_code == 400
     assert client.post(f"{base}/devices/{proc['id']}/accessories", headers=admin, json={"name": "Typed by hand"}).status_code == 400
-    # A processor typed by hand is matched on its product code; without one it takes no accessories.
-    typed = client.post(f"{base}/devices", headers=admin, json={"device_type": "processor", "model": "Typed N8", "product_code": "cp1110"}).json()
-    assert client.post(f"{base}/devices/{typed['id']}/accessories", headers=admin, json={"catalog_item_id": only_p1["id"]}).status_code == 201
-    assert client.post(f"{base}/devices/{typed['id']}/accessories", headers=admin, json={"catalog_item_id": acc["id"]}).status_code == 201
-    blank = client.post(f"{base}/devices", headers=admin, json={"device_type": "processor", "model": "No code"}).json()
-    assert client.post(f"{base}/devices/{blank['id']}/accessories", headers=admin, json={"catalog_item_id": acc["id"]}).status_code == 400
     r = client.put(f"{base}/devices/{proc['id']}/accessories/{a['id']}", headers=admin, json={"catalog_item_id": acc["id"], "given_on": "2027-02-01", "quantity": 3})
     assert r.json()["accessories"][0]["quantity"] == 3
     # Implants and hearing aids do not take accessories.
@@ -718,7 +748,7 @@ def test_cochlear_implant_case(client, admin):
     detail = client.get(base, headers=admin).json()
     kinds = sorted(x["device_type"] for x in detail["devices"])
     assert detail["patient_type"] == "cochlear_implant"
-    assert kinds == ["cochlear_implant", "processor", "processor", "processor"] and detail["ci_surgery_date"] == "2027-01-15"
+    assert kinds == ["cochlear_implant", "processor"] and detail["ci_surgery_date"] == "2027-01-15"
     assert len(detail["counsellings"]) == 1 and len(detail["counsellings"][0]["sessions"]) == 2
     sections = [(h["action"], h["section"]) for h in client.get(f"{base}/history", headers=admin).json()]
     for expected in [("added", "Patient type"), ("added", "Counselling"), ("added", "Counselling session"), ("changed", "Counselling"),
@@ -874,6 +904,70 @@ def test_chargers_and_accessories_list(client, admin):
     data = list(book["Devices"].iter_rows(values_only=True))
     rows = [dict(zip(data[0], line)) for line in data[1:]]
     assert any(x["Device type"] == "Charger/Accessory" and x["Device serial number"] == "CHG-78" for x in rows)
+
+
+def test_models_must_be_picked_from_the_admin_lists(client, admin):
+    from app.db import SessionLocal
+    from app.models import PatientDevice, Trial
+
+    def add(kind, **body):
+        r = client.post("/api/catalog", headers=admin, json={"kind": kind, **body})
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    aid = add("hearing_aid", manufacturer="Signia", model="Pure 7", product_code="SG-P7")
+    aid2 = add("hearing_aid", manufacturer="Signia", model="Styletto", product_code="SG-ST")
+    imp = add("implant", manufacturer="MED-EL", model="Synchrony 2", product_code="ME-S2")
+    proc = add("processor", manufacturer="MED-EL", model="Sonnet 3", product_code="ME-SN3")
+    chg = add("charger_accessory", manufacturer="Signia", model="Dry and Clean", product_code="SG-DC")
+
+    ha = f"/api/patients/{client.post('/api/patients', headers=admin, json={'name': 'List Aid Patient', 'patient_type': 'hearing_aid'}).json()['id']}"
+    ci = f"/api/patients/{client.post('/api/patients', headers=admin, json={'name': 'List Implant Patient', 'patient_type': 'cochlear_implant'}).json()['id']}"
+
+    # Typing a model by hand is refused everywhere: hearing aid, trial, implant, processor, charger/accessory.
+    typed = {"catalog_item_id": None, "model": "Typed by hand", "product_code": "X-1"}
+    for base, path, extra in [(ha, "devices", {"device_type": "hearing_aid"}), (ha, "trials", {"start_date": "2027-01-02"}),
+                              (ci, "devices", {"device_type": "cochlear_implant"}), (ci, "devices", {"device_type": "processor"}),
+                              (ha, "devices", {"device_type": "charger_accessory"})]:
+        r = client.post(f"{base}/{path}", headers=admin, json={**typed, **extra})
+        assert r.status_code == 400 and "Admin lists" in r.json()["detail"], r.text
+
+    # Picked from the list: the model and product code are the list's, whatever else is sent.
+    d = client.post(f"{ha}/devices", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": aid["id"], "model": "Something else", "product_code": "WRONG", "serial_number": "S-1"}).json()
+    assert (d["model"], d["product_code"], d["serial_number"]) == ("Signia Pure 7", "SG-P7", "S-1")
+    t = client.post(f"{ha}/trials", headers=admin, json={"catalog_item_id": aid["id"], "model": "Something else", "start_date": "2027-01-02"}).json()
+    assert (t["model"], t["product_code"]) == ("Signia Pure 7", "SG-P7")
+    for kind, item in [("cochlear_implant", imp), ("processor", proc)]:
+        r = client.post(f"{ci}/devices", headers=admin, json={"device_type": kind, "catalog_item_id": item["id"]})
+        assert r.status_code == 201 and r.json()["product_code"] == item["product_code"]
+    assert client.post(f"{ci}/devices", headers=admin, json={"device_type": "charger_accessory", "catalog_item_id": chg["id"]}).json()["model"] == "Signia Dry and Clean"
+
+    # Editing: choosing another model changes the model; removing the choice is refused.
+    r = client.put(f"{ha}/devices/{d['id']}", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": aid2["id"], "serial_number": "S-1"})
+    assert r.status_code == 200 and r.json()["model"] == "Signia Styletto"
+    assert client.put(f"{ha}/devices/{d['id']}", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": None, "model": "Typed"}).status_code == 400
+    assert client.put(f"{ha}/trials/{t['id']}", headers=admin, json={"catalog_item_id": None, "model": "Typed", "start_date": "2027-01-02"}).status_code == 400
+
+    # A retired model cannot be chosen for a new record, but a record that already has it can still be edited.
+    client.put(f"/api/catalog/{aid2['id']}", headers=admin, json={**aid2, "active": False})
+    assert client.post(f"{ha}/devices", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": aid2["id"]}).status_code == 400
+    assert client.put(f"{ha}/devices/{d['id']}", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": aid2["id"], "serial_number": "S-2"}).status_code == 200
+
+    # Records typed by hand before this rule can still be edited as they are, and can be moved onto the list.
+    with SessionLocal() as db:
+        pid = int(ha.rsplit("/", 1)[1])
+        old_d = PatientDevice(patient_id=pid, device_type="hearing_aid", model="Old typed aid", product_code="OLD-1")
+        old_t = Trial(patient_id=pid, model="Old typed trial", start_date=__import__("datetime").date(2026, 11, 1))
+        db.add_all([old_d, old_t])
+        db.commit()
+        old_d, old_t = old_d.id, old_t.id
+    r = client.put(f"{ha}/devices/{old_d}", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": None, "model": "Old typed aid", "product_code": "OLD-1", "notes": "Serviced"})
+    assert r.status_code == 200 and (r.json()["model"], r.json()["notes"]) == ("Old typed aid", "Serviced")
+    r = client.put(f"{ha}/trials/{old_t}", headers=admin, json={"catalog_item_id": None, "model": "Old typed trial", "start_date": "2026-11-01", "result": "abandoned"})
+    assert r.status_code == 200 and r.json()["model"] == "Old typed trial"
+    r = client.put(f"{ha}/devices/{old_d}", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": aid["id"]})
+    assert r.status_code == 200 and r.json()["model"] == "Signia Pure 7"
+    assert client.put(f"{ha}/devices/{old_d}", headers=admin, json={"device_type": "hearing_aid", "catalog_item_id": None, "model": "Back to typed"}).status_code == 400
 
 
 def test_export_includes_implant_data(client, admin):

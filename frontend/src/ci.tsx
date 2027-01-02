@@ -28,14 +28,23 @@ const surgeryFields: FieldDef[] = [
   { name: "ci_surgery_date", label: "Surgery date", type: "date" },
 ];
 
-// A "pick the model from the admin list" drop-down. Retired models are offered only where a record already uses them.
-export function modelPicker(items: CatalogItem[], kind: string, current: number | null | undefined, text: string): FieldDef {
+// The "pick the model from the admin list" drop-down. Every device and trial must be picked from
+// its list. `row` is the record being edited, if any: a record typed by hand before this rule may
+// stay as it is, and a retired model is offered only to the record that already uses it.
+export function modelPicker(items: CatalogItem[], kind: string, row: any, text: string): FieldDef {
+  const current = row?.catalog_item_id;
+  const typedEarlier = !!row && current == null;
   const choices = items.filter((i) => i.kind === kind && (i.active || i.id === current));
+  const blank = typedEarlier
+    ? "Typed by hand earlier (kept as it is)"
+    : choices.length ? "Choose from the list" : "Nothing in this list yet. The main administrator adds models under Admin lists.";
   return {
-    name: "catalog_item_id", label: text, type: "select", wide: true,
-    options: [{ value: "", label: choices.length ? "Not in the list (type the model below)" : "The list is empty (type the model below)" }, ...choices.map((i) => ({ value: String(i.id), label: itemName(i) + (i.active ? "" : " (retired)") }))],
+    name: "catalog_item_id", label: text, type: "select", wide: true, required: !typedEarlier,
+    options: [{ value: "", label: blank }, ...choices.map((i) => ({ value: String(i.id), label: itemName(i) + (i.product_code ? ` (${i.product_code})` : "") + (i.active ? "" : " (retired)") }))],
   };
 }
+// Model and product code are filled from the list, not typed.
+export const fromList = (f: FieldDef): FieldDef => (f.name === "model" || f.name === "product_code" ? { ...f, readOnly: true, label: `${f.label} (from the list)` } : f);
 // When a model is picked, its name and product code are filled in.
 export const fillFromList = (items: CatalogItem[], nameField = "model") => (prev: any, next: any) => {
   if (String(next.catalog_item_id ?? "") === String(prev.catalog_item_id ?? "")) return next;
@@ -47,8 +56,8 @@ export const withListId = (v: any) => ({ ...v, catalog_item_id: v.catalog_item_i
 
 const deviceFields = (pick: FieldDef, fitted: string): FieldDef[] => [
   pick,
-  { name: "model", label: "Model" },
-  { name: "product_code", label: "Product code" },
+  fromList({ name: "model", label: "Model" }),
+  fromList({ name: "product_code", label: "Product code" }),
   { name: "bar_code", label: "Box bar code" },
   { name: "serial_number", label: "Device serial number" },
   { name: "ear", label: "Ear", type: "select", options: EARS },
@@ -216,13 +225,13 @@ export function ImplantCase({ p, base, reload, catalog, active }: { p: any; base
       )}
       {dialog?.kind === "implant" && (
         <FormDialog title={dialog.row ? "Edit implant" : "Add implant"} onClose={close}
-          defs={deviceFields(modelPicker(catalog, "implant", dialog.row?.catalog_item_id, "Implant model (from the Implants list)"), "Date implanted")}
+          defs={deviceFields(modelPicker(catalog, "implant", dialog.row, "Implant model (from the Implants list)"), "Date implanted")}
           initial={dialog.row || blankDevice("cochlear_implant")} adjust={fillFromList(catalog)}
           onSave={(v) => save(`${base}/devices`, dialog.row, withListId(v))} />
       )}
       {dialog?.kind === "processor" && (
         <FormDialog title={dialog.row ? "Edit processor" : "Add processor"} onClose={close}
-          defs={deviceFields(modelPicker(catalog, "processor", dialog.row?.catalog_item_id, "Processor model (from the Processors list)"), "Date given")}
+          defs={deviceFields(modelPicker(catalog, "processor", dialog.row, "Processor model (from the Processors list)"), "Date given")}
           initial={dialog.row || blankDevice("processor")} adjust={fillFromList(catalog)}
           onSave={(v) => save(`${base}/devices`, dialog.row, withListId(v))} />
       )}

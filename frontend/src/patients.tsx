@@ -4,7 +4,7 @@ import { api, downloadFile, label, whatsappLink } from "./api";
 import { FieldDef, fmtDate, FormDialog, opts, today, useLoad } from "./ui";
 import { COUNTRIES } from "./countries";
 import { useAuth } from "./auth";
-import { ImplantCase, fillFromList, modelPicker, withListId } from "./ci";
+import { ImplantCase, fillFromList, fromList, modelPicker, withListId } from "./ci";
 import { CatalogItem } from "./lists";
 
 const SOURCES = ["social_media", "phone", "walk_in", "referral", "email", "website", "other"];
@@ -170,7 +170,7 @@ export function PatientDetail() {
     if (user.is_main_admin) return <button key={t} className="secondary" onClick={() => chooseType(t)}>Change to {TYPE_NAME[t].toLowerCase()}</button>;
     return null;
   };
-  const aidPicker = (current?: number | null) => modelPicker(items, "hearing_aid", current, "Hearing aid model (from the Devices list)");
+  const aidPicker = (row?: any) => modelPicker(items, "hearing_aid", row, "Hearing aid model (from the Devices list)");
   const remind = (d: any) =>
     window.open(
       whatsappLink(p.whatsapp || p.phone, `Hello ${p.name}, this is BioAide Speech & Hearing Services. The service for your ${d.model || label(d.device_type)} is due on ${fmtDate(d.next_service_on)}. Please contact us to book a visit.`),
@@ -395,17 +395,17 @@ export function PatientDetail() {
           onSave={(v) => api(base, { method: "PUT", body: v }).then(reload)} />
       )}
       {dialog?.kind === "device" && (
-        <FormDialog title={dialog.row ? "Edit hearing aid" : "Add hearing aid"} defs={[aidPicker(dialog.row?.catalog_item_id), ...deviceFields]} initial={dialog.row || blankDevice} onClose={close} adjust={fillFromList(items)}
+        <FormDialog title={dialog.row ? "Edit hearing aid" : "Add hearing aid"} defs={[aidPicker(dialog.row), ...deviceFields.map(fromList)]} initial={dialog.row || blankDevice} onClose={close} adjust={fillFromList(items)}
           onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: withListId(v) }) : api(`${base}/devices`, { body: withListId(v) })).then(reload)} />
       )}
       {dialog?.kind === "charger" && (
         <FormDialog title={dialog.row ? "Edit charger/accessory" : "Add charger/accessory"} onClose={close}
-          defs={[modelPicker(items, "charger_accessory", dialog.row?.catalog_item_id, "Charger/accessory (from the Chargers/Accessories list)"), ...deviceFields.map((f) => (f.name === "fitted_on" ? { ...f, label: "Date given or sold" } : f.name === "serial_number" ? { ...f, label: "Serial number" } : f))]}
+          defs={[modelPicker(items, "charger_accessory", dialog.row, "Charger/accessory (from the Chargers/Accessories list)"), ...deviceFields.map(fromList).map((f) => (f.name === "fitted_on" ? { ...f, label: "Date given or sold" } : f.name === "serial_number" ? { ...f, label: "Serial number" } : f))]}
           initial={dialog.row || { ...blankDevice, device_type: "charger_accessory" }} adjust={fillFromList(items)}
           onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: withListId(v) }) : api(`${base}/devices`, { body: withListId(v) })).then(reload)} />
       )}
       {dialog?.kind === "trial" && (
-        <FormDialog title={dialog.row ? "Trial" : "Add trial"} defs={[aidPicker(dialog.row?.catalog_item_id), ...trialFields]} adjust={fillFromList(items)} initial={dialog.row || { device_type: "hearing_aid", catalog_item_id: null, model: "", product_code: "", bar_code: "", serial_number: "", ear: "", device: "", start_date: today(), end_date: null, result: "", notes: "" }} onClose={close}
+        <FormDialog title={dialog.row ? "Trial" : "Add trial"} defs={[aidPicker(dialog.row), ...trialFields.map(fromList)]} adjust={fillFromList(items)} initial={dialog.row || { device_type: "hearing_aid", catalog_item_id: null, model: "", product_code: "", bar_code: "", serial_number: "", ear: "", device: "", start_date: today(), end_date: null, result: "", notes: "" }} onClose={close}
           onSave={(v) => (dialog.row ? api(`${base}/trials/${dialog.row.id}`, { method: "PUT", body: withListId(v) }) : api(`${base}/trials`, { body: withListId(v) })).then(reload)} />
       )}
       {dialog?.kind === "tuning" && (

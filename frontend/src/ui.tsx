@@ -21,6 +21,7 @@ export type FieldDef = {
   options?: { value: string; label: string }[];
   required?: boolean;
   wide?: boolean;
+  readOnly?: boolean; // shown but not typed into: the value comes from somewhere else
 };
 
 export function Fields({ defs, values, onChange }: { defs: FieldDef[]; values: any; onChange: (v: any) => void }) {
@@ -64,6 +65,7 @@ export function Fields({ defs, values, onChange }: { defs: FieldDef[]; values: a
               value={v ?? ""}
               onChange={(e) => set(f.name, e.target.value)}
               required={f.required}
+              readOnly={f.readOnly}
             />
           );
         return (

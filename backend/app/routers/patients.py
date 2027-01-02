@@ -121,9 +121,9 @@ def _device_name(d) -> str:
     return " ".join(x for x in [kind, d.model, d.serial_number] if x)
 
 
-def _device_values(body: schemas.DeviceIn, db: Session) -> dict:
-    """Each kind of device may be picked from its own admin list."""
-    return _from_catalog(body.model_dump(), CATALOG_KIND_FOR_DEVICE[body.device_type], db)
+def _device_values(body: schemas.DeviceIn, db: Session, existing=None) -> dict:
+    """Each kind of device is picked from its own admin list."""
+    return _from_catalog(body.model_dump(), CATALOG_KIND_FOR_DEVICE[body.device_type], db, existing)
 
 
 @router.post("", response_model=schemas.PatientDetail, status_code=201)
@@ -227,17 +227,25 @@ def choose_type(patient_id: int, body: schemas.PatientTypeIn, user: User = Depen
     return patient
 
 
-def _from_catalog(values: dict, kind: str, db: Session) -> dict:
-    """Check the admin-list entry a device or trial was picked from, and take its model and
-    product code when staff left them blank."""
+LIST_NAME = {"hearing_aid": "Devices", "implant": "Implants", "processor": "Processors", "charger_accessory": "Chargers/Accessories"}
+
+
+def _from_catalog(values: dict, kind: str, db: Session, existing=None) -> dict:
+    """Every device and trial must be picked from its admin list; its model and product code are
+    the list's, not typed. The one exception is a record typed by hand before this rule, which can
+    still be edited as it is (`existing` is the record being edited)."""
     item_id = values.get("catalog_item_id")
     if item_id is None:
-        return values
+        if existing is not None and existing.catalog_item_id is None:
+            return values
+        raise HTTPException(400, f"Pick the model from the {LIST_NAME[kind]} list. If it is not there, ask the main administrator to add it under Admin lists.")
     item = db.get(CatalogItem, item_id)
     if item is None or item.kind != kind:
-        raise HTTPException(400, "Pick the model from the right admin list")
-    values["model"] = values.get("model") or " ".join(x for x in [item.manufacturer, item.model] if x)
-    values["product_code"] = values.get("product_code") or item.product_code
+        raise HTTPException(400, f"Pick the model from the {LIST_NAME[kind]} list")
+    if not item.active and (existing is None or existing.catalog_item_id != item.id):
+        raise HTTPException(400, "This model is retired and can no longer be chosen")
+    values["model"] = " ".join(x for x in [item.manufacturer, item.model] if x)
+    values["product_code"] = item.product_code
     return values
 
 
@@ -270,7 +278,7 @@ def update_device(
     device = get_child(PatientDevice, device_id, patient_id, db)
     if device.device_type != body.device_type:
         raise HTTPException(400, "The kind of device cannot be changed; add a new one instead")
-    values = _device_values(body, db)
+    values = _device_values(body, db, device)
     changes = audit.differences(device, {k: v for k, v in values.items() if k != "catalog_item_id"})
     for key, value in values.items():
         setattr(device, key, value)
@@ -439,8 +447,8 @@ def update_counselling_session(
 
 
 # ---- trials ----
-def _trial_values(body: schemas.TrialIn, db: Session) -> dict:
-    data = _from_catalog(body.model_dump(), "hearing_aid", db)
+def _trial_values(body: schemas.TrialIn, db: Session, existing=None) -> dict:
+    data = _from_catalog(body.model_dump(), "hearing_aid", db, existing)
     # A trial with a result has ended; record today if no finish date was given.
     if data["result"] and data["end_date"] is None:
         data["end_date"] = max(date.today(), data["start_date"])
@@ -469,7 +477,7 @@ def update_trial(
     db: Session = Depends(get_db),
 ):
     trial = get_child(Trial, trial_id, patient_id, db)
-    data = _trial_values(body, db)
+    data = _trial_values(body, db, trial)
     changes = audit.differences(trial, {k: v for k, v in data.items() if k != "catalog_item_id"})
     for key, value in data.items():
         setattr(trial, key, value)

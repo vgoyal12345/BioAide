@@ -283,3 +283,6 @@ tr.retired td { color: var(--muted); }
 .treatment-field span { display: block; font-weight: 600; margin-bottom: 0.3rem; }
 .notes.treatment { white-space: pre-wrap; }
 @media (max-width: 720px) { .type-pick { grid-template-columns: 1fr; } }
+
+/* A field whose value comes from an admin list and cannot be typed into */
+input[readonly] { background: #f1f5f8; color: var(--muted); cursor: default; }
