@@ -127,7 +127,7 @@ export const trialDevice = (t: any) => (
   </>
 );
 
-type Dialog = null | { kind: "patient" | "treatment" | "device" | "trial" | "tuning" | "visit" | "report" | "history"; row?: any };
+type Dialog = null | { kind: "patient" | "treatment" | "device" | "charger" | "trial" | "tuning" | "visit" | "report" | "history"; row?: any };
 
 export function PatientDetail() {
   const { id } = useParams();
@@ -153,6 +153,7 @@ export function PatientDetail() {
   };
   const items = catalog || [];
   const hearingAids = p.devices.filter((d: any) => d.device_type === "hearing_aid");
+  const chargers = p.devices.filter((d: any) => d.device_type === "charger_accessory");
   const isAid = p.patient_type === "hearing_aid";
   const isImplant = p.patient_type === "cochlear_implant";
   const isOther = p.patient_type === "other";
@@ -299,6 +300,27 @@ export function PatientDetail() {
       </>}
 
       <div className="bar">
+        <h2>Chargers/Accessories</h2>
+        <button onClick={() => setDialog({ kind: "charger" })}>Add charger/accessory</button>
+      </div>
+      <table>
+        <thead><tr><th>Charger/Accessory</th><th>Serial number</th><th>Given</th><th>Warranty until</th><th>Next service</th><th></th></tr></thead>
+        <tbody>
+          {chargers.map((d: any) => (
+            <tr key={d.id}>
+              <td>{[d.model || "Charger/Accessory", d.ear].filter(Boolean).join(" · ")}{d.product_code && <div className="muted">Product code {d.product_code}</div>}</td>
+              <td>{d.serial_number || "—"}</td>
+              <td>{fmtDate(d.fitted_on)}</td>
+              <td className={d.warranty_until && d.warranty_until < today() ? "muted" : ""}>{fmtDate(d.warranty_until)}</td>
+              <td className={d.next_service_on && d.next_service_on <= today() ? "overdue" : ""}>{fmtDate(d.next_service_on)}</td>
+              <td className="right"><button className="secondary small" onClick={() => setDialog({ kind: "charger", row: d })}>Edit</button></td>
+            </tr>
+          ))}
+          {chargers.length === 0 && <tr><td colSpan={6}>No chargers or accessories recorded.</td></tr>}
+        </tbody>
+      </table>
+
+      <div className="bar">
         <h2>Visits</h2>
         <button onClick={() => setDialog({ kind: "visit" })}>Add visit</button>
       </div>
@@ -375,6 +397,12 @@ export function PatientDetail() {
       {dialog?.kind === "device" && (
         <FormDialog title={dialog.row ? "Edit hearing aid" : "Add hearing aid"} defs={[aidPicker(dialog.row?.catalog_item_id), ...deviceFields]} initial={dialog.row || blankDevice} onClose={close} adjust={fillFromList(items)}
           onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: withListId(v) }) : api(`${base}/devices`, { body: withListId(v) })).then(reload)} />
+      )}
+      {dialog?.kind === "charger" && (
+        <FormDialog title={dialog.row ? "Edit charger/accessory" : "Add charger/accessory"} onClose={close}
+          defs={deviceFields.map((f) => (f.name === "fitted_on" ? { ...f, label: "Date given or sold" } : f.name === "serial_number" ? { ...f, label: "Serial number" } : f))}
+          initial={dialog.row || { ...blankDevice, device_type: "charger_accessory" }}
+          onSave={(v) => (dialog.row ? api(`${base}/devices/${dialog.row.id}`, { method: "PUT", body: { ...v, catalog_item_id: null } }) : api(`${base}/devices`, { body: { ...v, catalog_item_id: null } })).then(reload)} />
       )}
       {dialog?.kind === "trial" && (
         <FormDialog title={dialog.row ? "Trial" : "Add trial"} defs={[aidPicker(dialog.row?.catalog_item_id), ...trialFields]} adjust={fillFromList(items)} initial={dialog.row || { device_type: "hearing_aid", catalog_item_id: null, model: "", product_code: "", bar_code: "", serial_number: "", ear: "", device: "", start_date: today(), end_date: null, result: "", notes: "" }} onClose={close}

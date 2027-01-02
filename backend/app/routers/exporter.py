@@ -30,6 +30,8 @@ def words(value: str) -> str:
     """Stored codes such as hearing_aid or walk_in, as staff read them."""
     if value == "ci_accessories":
         return "CI accessories"
+    if value == "charger_accessory":
+        return "Charger/Accessory"
     return (value or "").replace("_", " ").capitalize()
 
 
@@ -107,7 +109,7 @@ def build_workbook(db: Session):
         "Patient ID", "Registered on", "Implant hospital", "Implant hospital type", "Implant city", "Implant surgery date",
     ], rows)
 
-    add_sheet(book, "Devices", [  # hearing aids, implants and processors
+    add_sheet(book, "Devices", [  # hearing aids, implants, processors and chargers/accessories
         "Patient ID", "Patient name", "Device type", "Model", "Product code", "Box bar code", "Device serial number", "Ear",
         "Date fitted", "Warranty until", "Next service date", "Notes",
     ], [

@@ -13,7 +13,9 @@ LEAD_INTERESTS = ["cochlear_implant", "ci_accessories", "hearing_test", "hearing
 LEAD_STATUSES = ["new", "in_follow_up", "converted", "closed"]
 FOLLOW_UP_METHODS = ["whatsapp", "email", "call", "visit"]
 PATIENT_TYPES = ["hearing_aid", "cochlear_implant", "other"]
-DEVICE_TYPES = ["hearing_aid", "cochlear_implant", "processor"]
+# "charger_accessory" is the Chargers/Accessories list on a patient record: same fields as a
+# device, open to every type of patient, and typed by hand (it has no admin list).
+DEVICE_TYPES = ["hearing_aid", "cochlear_implant", "processor", "charger_accessory"]
 # Admin lists. A patient's hearing aid, implant or processor is picked from the list of its kind.
 CATALOG_KINDS = ["hearing_aid", "implant", "processor", "accessory"]
 CATALOG_KIND_FOR_DEVICE = {"hearing_aid": "hearing_aid", "cochlear_implant": "implant", "processor": "processor"}

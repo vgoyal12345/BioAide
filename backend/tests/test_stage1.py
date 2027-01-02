@@ -835,6 +835,40 @@ def test_import_reads_patient_type(client, admin):
     assert types["Import Other"]["treatment_details"] == "Tinnitus counselling" and types["Import Implant"]["ci_case"] is True
 
 
+def test_chargers_and_accessories_list(client, admin):
+    import io
+
+    from openpyxl import load_workbook
+
+    item = {"device_type": "charger_accessory", "model": "Charger Case Go", "product_code": "CC-1", "bar_code": "890123", "serial_number": "CHG-77",
+            "ear": "", "fitted_on": "2027-01-02", "warranty_until": "2028-01-02", "next_service_on": "2027-07-02", "notes": "Given with the aid"}
+    # Open to every type of patient, including one whose type is not chosen; it does not set or change the type.
+    for kind in ["hearing_aid", "cochlear_implant", "other", ""]:
+        pid = client.post("/api/patients", headers=admin, json={"name": f"Charger Patient {kind or 'none'}", "patient_type": kind}).json()["id"]
+        r = client.post(f"/api/patients/{pid}/devices", headers=admin, json=item)
+        assert r.status_code == 201, r.text
+        assert {k: r.json()[k] for k in item} == item
+        d = client.get(f"/api/patients/{pid}", headers=admin).json()
+        assert d["patient_type"] == kind and [x["device_type"] for x in d["devices"]] == ["charger_accessory"]
+    base = f"/api/patients/{pid}"
+    did = r.json()["id"]
+    r = client.put(f"{base}/devices/{did}", headers=admin, json={**item, "serial_number": "CHG-78"})
+    assert r.status_code == 200 and r.json()["serial_number"] == "CHG-78"
+    # It keeps its kind, takes no processor accessories and is not picked from an admin list.
+    assert client.put(f"{base}/devices/{did}", headers=admin, json={**item, "device_type": "hearing_aid"}).status_code == 400
+    assert client.post(f"{base}/devices/{did}/accessories", headers=admin, json={"name": "X"}).status_code == 400
+    ha = [i for i in client.get("/api/catalog", headers=admin).json() if i["kind"] == "hearing_aid"][0]
+    assert client.post(f"{base}/devices", headers=admin, json={**item, "catalog_item_id": ha["id"]}).status_code == 400
+    history = [(h["action"], h["section"]) for h in client.get(f"{base}/history", headers=admin).json()]
+    assert ("added", "Charger/Accessory") in history and ("changed", "Charger/Accessory") in history
+    # Found by serial number in the patient search, and listed in the export.
+    assert [p["id"] for p in client.get("/api/patients?q=CHG-78", headers=admin).json()["items"]] == [pid]
+    book = load_workbook(io.BytesIO(client.get("/api/export/data", headers=admin).content))
+    data = list(book["Devices"].iter_rows(values_only=True))
+    rows = [dict(zip(data[0], line)) for line in data[1:]]
+    assert any(x["Device type"] == "Charger/Accessory" and x["Device serial number"] == "CHG-78" for x in rows)
+
+
 def test_export_includes_implant_data(client, admin):
     import io
 

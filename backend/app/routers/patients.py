@@ -117,7 +117,17 @@ def lookup(
 
 
 def _device_name(d) -> str:
-    return " ".join(x for x in [d.device_type.replace("_", " ").capitalize(), d.model, d.serial_number] if x)
+    kind = "Charger/Accessory" if d.device_type == "charger_accessory" else d.device_type.replace("_", " ").capitalize()
+    return " ".join(x for x in [kind, d.model, d.serial_number] if x)
+
+
+def _device_values(body: schemas.DeviceIn, db: Session) -> dict:
+    """Chargers/Accessories are typed by hand; the other kinds may be picked from their admin list."""
+    if body.device_type == "charger_accessory":
+        if body.catalog_item_id is not None:
+            raise HTTPException(400, "Chargers/Accessories are not picked from an admin list")
+        return body.model_dump()
+    return _from_catalog(body.model_dump(), CATALOG_KIND_FOR_DEVICE[body.device_type], db)
 
 
 @router.post("", response_model=schemas.PatientDetail, status_code=201)
@@ -186,7 +196,7 @@ def patient_history(patient_id: int, _: User = Depends(access), db: Session = De
 
 
 # ---- devices: hearing aids, implants and processors ----
-DEVICE_SECTION = {"hearing_aid": "Device", "cochlear_implant": "Implant", "processor": "Processor"}
+DEVICE_SECTION = {"hearing_aid": "Device", "cochlear_implant": "Implant", "processor": "Processor", "charger_accessory": "Charger/Accessory"}
 TYPE_NAME = {"": "Not chosen", "hearing_aid": "Hearing aid patient", "cochlear_implant": "Cochlear implant patient", "other": "Other patient"}
 
 
@@ -242,9 +252,9 @@ def add_device(
     patient = get_patient(patient_id, db)
     if body.device_type == "hearing_aid":
         _hearing_aid_patient(patient, user, db)
-    elif not patient.ci_case:
+    elif body.device_type != "charger_accessory" and not patient.ci_case:  # chargers/accessories: any patient
         raise HTTPException(400, "Add the cochlear implant case to this patient first")
-    values = _from_catalog(body.model_dump(), CATALOG_KIND_FOR_DEVICE[body.device_type], db)
+    values = _device_values(body, db)
     device = PatientDevice(patient_id=patient_id, **values)
     db.add(device)
     shown = {k: v for k, v in values.items() if k != "catalog_item_id"}
@@ -264,7 +274,7 @@ def update_device(
     device = get_child(PatientDevice, device_id, patient_id, db)
     if device.device_type != body.device_type:
         raise HTTPException(400, "The kind of device cannot be changed; add a new one instead")
-    values = _from_catalog(body.model_dump(), CATALOG_KIND_FOR_DEVICE[body.device_type], db)
+    values = _device_values(body, db)
     changes = audit.differences(device, {k: v for k, v in values.items() if k != "catalog_item_id"})
     for key, value in values.items():
         setattr(device, key, value)
